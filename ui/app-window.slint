@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { SwagTheme, SwagButton, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSearchPopup, SwagModal, ButtonKind, InputLogic } from "swag.slint";
+import { SwagTheme, SwagButton, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSearchPopup, SwagModal, SwagAlert, ButtonKind, ButtonSize, InputLogic } from "swag.slint";
 import { MynaIcons, MynaIcon } from "icons.slint";
 
 export { InputLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
@@ -34,8 +34,11 @@ export component AppWindow inherits Window {
     private property <bool> controls-enabled: true;
     private property <string> last-action;
     private property <bool> liked: false;
+    private property <bool> info-alert-visible: true;
     private property <length> column-width: (root.width - 120px) / 3;
     private property <int> modal-example: 0;
+    private property <bool> small-modal: false;
+    private property <image> empty-icon;
     private property <int> icon-columns: max(1, floor((root.width - 80px) / 120px));
     private property <MynaIcon> selected-icon: { name: "home", source: MynaIcons.home };
 
@@ -352,7 +355,46 @@ export component AppWindow inherits Window {
 
             VerticalLayout {
                 spacing: 16px;
+                SectionTitle { text: "Small icons"; }
+
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 20px;
+
+                    for item in [
+                        { label: "Solid", kind: ButtonKind.solid, icon: MynaIcons.plus, enabled: true },
+                        { label: "Soft", kind: ButtonKind.soft, icon: MynaIcons.bookmark, enabled: true },
+                        { label: "Muted", kind: ButtonKind.muted, icon: MynaIcons.heart, enabled: true },
+                        { label: "Glass", kind: ButtonKind.glass, icon: MynaIcons.arrow-right, enabled: true },
+                        { label: "Success", kind: ButtonKind.success, icon: MynaIcons.check, enabled: true },
+                        { label: "Danger", kind: ButtonKind.danger, icon: MynaIcons.trash, enabled: true },
+                        { label: "Blue", kind: ButtonKind.blue, icon: MynaIcons.send, enabled: true },
+                        { label: "Ghost", kind: ButtonKind.ghost, icon: MynaIcons.x, enabled: true },
+                        { label: "Disabled", kind: ButtonKind.muted, icon: MynaIcons.lock, enabled: false }
+                    ]: VerticalLayout {
+                        spacing: 9px;
+                        horizontal-stretch: 0;
+                        Caption { text: item.label; }
+                        SwagButton {
+                            text: item.label;
+                            icon: item.icon;
+                            compact: true;
+                            size: small;
+                            kind: item.kind;
+                            enabled: root.controls-enabled && item.enabled;
+                            clicked => { root.last-action = item.label; }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: #222020; }
+
+            VerticalLayout {
+                spacing: 16px;
                 SectionTitle { text: "Modals"; }
+
+                Caption { text: "Regular"; }
 
                 HorizontalLayout {
                     alignment: start;
@@ -362,6 +404,7 @@ export component AppWindow inherits Window {
                         text: "Default";
                         enabled: root.controls-enabled;
                         clicked => {
+                            root.small-modal = false;
                             root.modal-example = 0;
                             modal.open = true;
                         }
@@ -371,6 +414,7 @@ export component AppWindow inherits Window {
                         kind: success;
                         enabled: root.controls-enabled;
                         clicked => {
+                            root.small-modal = false;
                             root.modal-example = 1;
                             modal.open = true;
                         }
@@ -380,10 +424,99 @@ export component AppWindow inherits Window {
                         kind: danger;
                         enabled: root.controls-enabled;
                         clicked => {
+                            root.small-modal = false;
                             root.modal-example = 2;
                             modal.open = true;
                         }
                     }
+                }
+
+                Caption { text: "Small"; }
+
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 12px;
+
+                    small-default-modal-button := SwagButton {
+                        text: "Default";
+                        icon: MynaIcons.check;
+                        size: small;
+                        enabled: root.controls-enabled;
+                        clicked => {
+                            root.small-modal = true;
+                            root.modal-example = 0;
+                            modal.open = true;
+                        }
+                    }
+                    small-confirmation-modal-button := SwagButton {
+                        text: "Confirmation";
+                        icon: MynaIcons.check;
+                        size: small;
+                        kind: success;
+                        enabled: root.controls-enabled;
+                        clicked => {
+                            root.small-modal = true;
+                            root.modal-example = 1;
+                            modal.open = true;
+                        }
+                    }
+                    small-danger-modal-button := SwagButton {
+                        text: "Danger";
+                        icon: MynaIcons.trash;
+                        size: small;
+                        kind: danger;
+                        enabled: root.controls-enabled;
+                        clicked => {
+                            root.small-modal = true;
+                            root.modal-example = 2;
+                            modal.open = true;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: #222020; }
+
+            VerticalLayout {
+                spacing: 12px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    SectionTitle { text: "Alerts"; }
+                    if !root.info-alert-visible: SwagButton {
+                        text: "Restore";
+                        icon: MynaIcons.refresh;
+                        size: small;
+                        kind: ghost;
+                        enabled: root.controls-enabled;
+                        clicked => { root.info-alert-visible = true; }
+                    }
+                }
+
+                SwagAlert {
+                    title: "New activity";
+                    message: "You have a new project invitation.";
+                }
+                if root.info-alert-visible: SwagAlert {
+                    title: "Update available";
+                    message: "Version 2.0 is ready to install.";
+                    kind: info;
+                    dismissible: true;
+                    dismissed => { root.info-alert-visible = false; }
+                }
+                SwagAlert {
+                    title: "Changes saved";
+                    kind: success;
+                }
+                SwagAlert {
+                    title: "Storage almost full";
+                    message: "Free up space before uploading more files.";
+                    kind: warning;
+                }
+                SwagAlert {
+                    title: "Upload failed";
+                    message: "Check your connection and try again.";
+                    kind: danger;
                 }
             }
 
@@ -495,16 +628,24 @@ export component AppWindow inherits Window {
     }
 
     modal := SwagModal {
+        size: root.small-modal ? ButtonSize.small : ButtonSize.regular;
         title: root.modal-example == 0 ? "Project created" : root.modal-example == 1 ? "Save changes?" : "Delete project?";
         message: root.modal-example == 2 ? "This action cannot be undone." : "";
         confirm-text: root.modal-example == 0 ? "Done" : root.modal-example == 1 ? "Save" : "Delete";
         cancel-text: root.modal-example == 0 ? "" : "Cancel";
+        confirm-icon: root.small-modal ? (root.modal-example == 2 ? MynaIcons.trash : MynaIcons.check) : root.empty-icon;
+        cancel-icon: root.small-modal ? MynaIcons.x : root.empty-icon;
         confirm-kind: root.modal-example == 0 ? ButtonKind.solid : root.modal-example == 1 ? ButtonKind.success : ButtonKind.danger;
         confirmed => {
             root.last-action = root.modal-example == 0 ? "Done" : root.modal-example == 1 ? "Saved" : "Deleted";
         }
         closed => {
-            if root.modal-example == 0 { default-modal-button.focus(); }
+            if root.small-modal {
+                if root.modal-example == 0 { small-default-modal-button.focus(); }
+                else if root.modal-example == 1 { small-confirmation-modal-button.focus(); }
+                else { small-danger-modal-button.focus(); }
+            }
+            else if root.modal-example == 0 { default-modal-button.focus(); }
             else if root.modal-example == 1 { confirmation-modal-button.focus(); }
             else { danger-modal-button.focus(); }
         }

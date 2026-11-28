@@ -167,6 +167,8 @@ fn search_suggestions(query: &str) -> Vec<slint::SharedString> {
         "Danger button",
         "Blue button",
         "Icon button",
+        "Small icons",
+        "Alerts",
         "Tabs",
         "Animated tabs",
         "Text input",

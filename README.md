@@ -18,6 +18,7 @@ A Slint and Rust UI kit with a dark theme, the Onest typeface, 160 MynaUI icons,
 - [Masked input](#masked-input)
 - [Setting up InputLogic](#setting-up-inputlogic)
 - [Modals](#modals)
+- [Alerts](#alerts)
 - [MynaUI icons](#mynaui-icons)
 - [Theme and sizing](#theme-and-sizing)
 - [Connecting Slint and Rust](#connecting-slint-and-rust)
@@ -163,6 +164,7 @@ Examples that inherit `VerticalLayout` or `HorizontalLayout` are reusable child 
 | `text` | `string` | `""` | Label and accessible name |
 | `icon` | `image` | Empty image | Icon before the label |
 | `kind` | `ButtonKind` | `solid` | Visual style |
+| `size` | `ButtonSize` | `regular` | `regular` or `small` |
 | `enabled` | `bool` | `true` | Whether the button can be activated |
 | `compact` | `bool` | `false` | Show only the icon |
 | `has-focus` | `bool`, output | — | Whether the button has focus |
@@ -205,6 +207,7 @@ export component ButtonExamples inherits HorizontalLayout {
         text: "Like";
         icon: MynaIcons.heart;
         compact: true;
+        size: small;
         kind: muted;
     }
 
@@ -217,7 +220,7 @@ export component ButtonExamples inherits HorizontalLayout {
 }
 ```
 
-The default height is 48 px. Icons are 19 px alongside text and 22 px in `compact` mode. `ghost` sizes itself to its content with 6 px padding. Set `text` on icon-only buttons to provide an accessible name.
+The default height is 48 px. Use `size: small;` for 36 px buttons with 14 px horizontal padding and content-based width. Icon-only small buttons are 36 × 36 px. Icons are 19 px alongside text and 22 px in `compact` mode, or 17 px and 20 px with `small`. `ghost` uses 6 px padding, or 4 px with `small`. Set `text` on icon-only buttons to provide an accessible name.
 
 Enter and Space activate the button. Pointer clicks do not display the keyboard focus ring.
 
@@ -526,10 +529,13 @@ window.run()
 | Property | Type | Default |
 | --- | --- | --- |
 | `open` | `bool`, read/write | `false` |
+| `size` | `ButtonSize` | `regular` |
 | `title` | `string` | `""` |
 | `message` | `string` | `""` |
 | `confirm-text` | `string` | `"Continue"` |
 | `cancel-text` | `string` | `"Cancel"` |
+| `confirm-icon` | `image` | Empty image |
+| `cancel-icon` | `image` | Empty image |
 | `confirm-kind` | `ButtonKind` | `solid` |
 | `dismiss-on-backdrop` | `bool` | `true` |
 
@@ -572,9 +578,49 @@ export component ModalExample inherits Window {
 
 Place the modal after the main window content, outside scrolling containers and layouts. If using search suggestions, place the modal after `SwagSearchPopup` so it appears above it.
 
-Set `cancel-text: ""` to hide Cancel. The close icon uses `ghost` styling. Escape closes the modal; Tab and Shift+Tab cycle through its buttons. Set `dismiss-on-backdrop: false` to prevent backdrop clicks from closing it; Escape and the close icon remain available.
+Use `size: regular;` for 48 px buttons, 28 px padding, and 24 px spacing. Use `size: small;` for 36 px buttons, 20 px padding, and 18 px spacing. Set `confirm-icon` and `cancel-icon` to add action icons.
+
+Set `cancel-text: ""` to hide Cancel. The close icon uses `ghost` styling and follows the modal size. Escape closes the modal; Tab and Shift+Tab cycle through its buttons. Set `dismiss-on-backdrop: false` to prevent backdrop clicks from closing it; Escape and the close icon remain available.
 
 Use `closed` to restore focus to the opener, as shown above.
+
+## Alerts
+
+`SwagAlert` displays an inline notification.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `title` | `string` | `""` |
+| `message` | `string` | `""` |
+| `kind` | `AlertKind` | `neutral` |
+| `icon` | `image` | Matches `kind` |
+| `dismissible` | `bool` | `false` |
+
+Kinds: `neutral`, `info`, `success`, `warning`, `danger`.
+
+Handle `dismissed()` to remove a dismissible alert.
+
+```slint
+import { SwagAlert } from "swag.slint";
+
+export component AlertExamples inherits VerticalLayout {
+    in-out property <bool> show-update: true;
+    spacing: 12px;
+
+    SwagAlert {
+        title: "Changes saved";
+        kind: success;
+    }
+
+    if root.show-update: SwagAlert {
+        title: "Update available";
+        message: "Version 2.0 is ready to install.";
+        kind: info;
+        dismissible: true;
+        dismissed => { root.show-update = false; }
+    }
+}
+```
 
 ## MynaUI icons
 

@@ -19,6 +19,10 @@ export global SwagTheme {
 
 export enum ButtonKind { solid, soft, muted, glass, success, danger, blue, ghost }
 
+export enum ButtonSize { regular, small }
+
+export enum AlertKind { neutral, info, success, warning, danger }
+
 export enum CodeInputMode { number, text, key }
 
 export struct CodeEdit {
@@ -45,13 +49,16 @@ export component SwagButton inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <ButtonKind> kind: solid;
+    in property <ButtonSize> size: regular;
     in property <bool> enabled: true;
     in property <bool> compact: false;
     out property <bool> has-focus: focus.has-focus;
     out property <bool> pressed: root.enabled && (touch.pressed || root.key-down);
     private property <bool> key-down;
     private property <bool> keyboard-focus;
-    private property <length> icon-size: root.compact ? 22px : 19px;
+    private property <length> control-height: root.size == ButtonSize.small ? 36px : SwagTheme.control-height;
+    private property <length> icon-size: root.compact ? (root.size == ButtonSize.small ? 20px : 22px) : (root.size == ButtonSize.small ? 17px : 19px);
+    private property <length> horizontal-padding: root.kind == ButtonKind.ghost ? (root.size == ButtonSize.small ? 4px : 6px) : root.compact ? 0px : root.size == ButtonSize.small ? 14px : 22px;
     private property <color> foreground: !root.enabled ? #777373 : root.kind == ButtonKind.solid ? #1b1919 : SwagTheme.foreground;
     callback clicked;
 
@@ -60,10 +67,10 @@ export component SwagButton inherits Rectangle {
         root.keyboard-focus = true;
     }
 
-    min-width: root.kind == ButtonKind.ghost ? content.min-width : root.compact ? SwagTheme.control-height : content.min-width;
-    preferred-width: root.kind == ButtonKind.ghost ? content.preferred-width : root.compact ? SwagTheme.control-height : max(140px, content.preferred-width);
-    horizontal-stretch: root.kind == ButtonKind.ghost ? 0 : 1;
-    height: root.kind == ButtonKind.ghost ? root.icon-size + 12px : SwagTheme.control-height;
+    min-width: root.kind == ButtonKind.ghost ? content.min-width : root.compact ? root.control-height : content.min-width;
+    preferred-width: root.kind == ButtonKind.ghost ? content.preferred-width : root.compact ? root.control-height : root.size == ButtonSize.small ? content.preferred-width : max(140px, content.preferred-width);
+    horizontal-stretch: root.kind == ButtonKind.ghost || root.size == ButtonSize.small ? 0 : 1;
+    height: root.kind == ButtonKind.ghost ? root.icon-size + 2 * root.horizontal-padding : root.control-height;
     border-radius: root.kind == ButtonKind.ghost ? 10px : self.height / 2;
     border-width: root.kind == ButtonKind.glass || root.kind == ButtonKind.success || root.kind == ButtonKind.danger || root.kind == ButtonKind.blue ? 1px : 0px;
     border-color: !root.enabled ? SwagTheme.border : root.kind == ButtonKind.success ? @linear-gradient(100deg, #38894a, #7acb8a) : root.kind == ButtonKind.danger ? @linear-gradient(100deg, #a74949, #df8989) : root.kind == ButtonKind.blue ? @linear-gradient(100deg, #4081e8, #8cb7ff) : #494343;
@@ -76,6 +83,12 @@ export component SwagButton inherits Rectangle {
 
     animate background, border-color { duration: SwagTheme.motion; }
 
+    states [
+        icon-only when root.compact: {
+            max-width: root.preferred-width;
+        }
+    ]
+
     Rectangle {
         border-radius: root.border-radius;
         background: root.kind == ButtonKind.ghost ? transparent : root.pressed ? (root.kind == ButtonKind.solid ? #00000020 : #ffffff18) : touch.has-hover && root.enabled ? (root.kind == ButtonKind.solid ? #0000000d : #ffffff0c) : transparent;
@@ -83,9 +96,9 @@ export component SwagButton inherits Rectangle {
     }
 
     content := HorizontalLayout {
-        padding-left: root.kind == ButtonKind.ghost ? 6px : root.compact ? 0px : 22px;
-        padding-right: root.kind == ButtonKind.ghost ? 6px : root.compact ? 0px : 22px;
-        spacing: 9px;
+        padding-left: root.horizontal-padding;
+        padding-right: root.horizontal-padding;
+        spacing: root.size == ButtonSize.small ? 6px : 9px;
         alignment: center;
 
         if root.icon.width > 0: Rectangle {
@@ -104,7 +117,7 @@ export component SwagButton inherits Rectangle {
             text: root.text;
             color: root.foreground;
             font-family: "Onest";
-            font-size: SwagTheme.font-size;
+            font-size: root.size == ButtonSize.small ? 14px : SwagTheme.font-size;
             font-weight: 500;
             vertical-alignment: center;
             accessible-role: none;
@@ -162,12 +175,89 @@ export component SwagButton inherits Rectangle {
     }
 }
 
+export component SwagAlert inherits Rectangle {
+    in property <string> title;
+    in property <string> message;
+    in property <AlertKind> kind: neutral;
+    in property <bool> dismissible: false;
+    in property <image> icon: root.kind == AlertKind.success ? MynaIcons.check-circle : root.kind == AlertKind.warning || root.kind == AlertKind.danger ? MynaIcons.danger-triangle : root.kind == AlertKind.info ? MynaIcons.info-circle : MynaIcons.bell;
+    private property <color> accent: root.kind == AlertKind.info ? #8cb7ff : root.kind == AlertKind.success ? #7acb8a : root.kind == AlertKind.warning ? #e7bb70 : root.kind == AlertKind.danger ? #ed8989 : SwagTheme.foreground;
+    callback dismissed;
+
+    height: content.preferred-height;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: root.kind == AlertKind.info ? #29426b : root.kind == AlertKind.success ? #294d32 : root.kind == AlertKind.warning ? #59472b : root.kind == AlertKind.danger ? #5e3030 : SwagTheme.border;
+    background: root.kind == AlertKind.info ? #111b2b : root.kind == AlertKind.success ? #122017 : root.kind == AlertKind.warning ? #241e14 : root.kind == AlertKind.danger ? #281717 : SwagTheme.surface;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    accessible-description: root.message;
+
+    content := HorizontalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        if root.icon.width > 0: Rectangle {
+            width: 20px;
+            Image {
+                y: 2px;
+                width: 20px;
+                height: 20px;
+                source: root.icon;
+                colorize: root.accent;
+                accessible-role: none;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 5px;
+            horizontal-stretch: 1;
+            min-width: 0px;
+
+            if root.title != "": Text {
+                text: root.title;
+                color: root.accent;
+                font-family: "Onest";
+                font-size: 15px;
+                font-weight: 600;
+                wrap: word-wrap;
+                min-width: 0px;
+            }
+
+            if root.message != "": Text {
+                text: root.message;
+                color: SwagTheme.secondary;
+                font-family: "Onest";
+                font-size: 14px;
+                wrap: word-wrap;
+                min-width: 0px;
+            }
+        }
+
+        if root.dismissible: Rectangle {
+            width: 28px;
+            min-height: 28px;
+            SwagButton {
+                text: "Dismiss";
+                icon: MynaIcons.x;
+                compact: true;
+                size: small;
+                kind: ghost;
+                clicked => { root.dismissed(); }
+            }
+        }
+    }
+}
+
 export component SwagModal inherits Rectangle {
     in-out property <bool> open: false;
+    in property <ButtonSize> size: regular;
     in property <string> title;
     in property <string> message;
     in property <string> confirm-text: "Continue";
     in property <string> cancel-text: "Cancel";
+    in property <image> confirm-icon;
+    in property <image> cancel-icon;
     in property <ButtonKind> confirm-kind: solid;
     in property <bool> dismiss-on-backdrop: true;
     callback confirmed;
@@ -237,8 +327,8 @@ export component SwagModal inherits Rectangle {
             }
 
             modal-content := VerticalLayout {
-                padding: 28px;
-                spacing: 24px;
+                padding: root.size == ButtonSize.small ? 20px : 28px;
+                spacing: root.size == ButtonSize.small ? 18px : 24px;
 
                 HorizontalLayout {
                     spacing: 16px;
@@ -259,6 +349,7 @@ export component SwagModal inherits Rectangle {
                         text: "Close";
                         icon: MynaIcons.x;
                         compact: true;
+                        size: root.size;
                         kind: ghost;
                         enabled: root.open;
                         clicked => { root.close(); }
@@ -279,6 +370,8 @@ export component SwagModal inherits Rectangle {
 
                     cancel-button := SwagButton {
                         text: root.cancel-text;
+                        icon: root.cancel-icon;
+                        size: root.size;
                         kind: muted;
                         visible: root.cancel-text != "";
                         enabled: root.open && root.cancel-text != "";
@@ -287,6 +380,8 @@ export component SwagModal inherits Rectangle {
 
                     confirm-button := SwagButton {
                         text: root.confirm-text;
+                        icon: root.confirm-icon;
+                        size: root.size;
                         kind: root.confirm-kind;
                         enabled: root.open;
                         clicked => {
