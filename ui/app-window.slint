@@ -1,0 +1,512 @@
+import { ScrollView } from "std-widgets.slint";
+import { SwagTheme, SwagButton, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSearchPopup, SwagModal, ButtonKind, InputLogic } from "swag.slint";
+import { MynaIcons, MynaIcon } from "icons.slint";
+
+export { InputLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
+export { MynaIcons, MynaIcon } from "icons.slint";
+
+component Caption inherits Text {
+    color: SwagTheme.secondary;
+    font-size: 12px;
+    font-family: "Onest";
+}
+
+component SectionTitle inherits Text {
+    color: SwagTheme.foreground;
+    font-size: 21px;
+    font-weight: 600;
+    font-family: "Onest";
+}
+
+export component AppWindow inherits Window {
+    title: "SwagUI";
+    preferred-width: 1140px;
+    preferred-height: 900px;
+    min-width: 780px;
+    min-height: 540px;
+    background: SwagTheme.background;
+    default-font-family: "Onest";
+    default-font-size: SwagTheme.font-size;
+    in property <[string]> search-suggestions;
+    callback search-edited(string);
+    in property <[MynaIcon]> icon-items;
+    callback icon-search-edited(string);
+    private property <bool> controls-enabled: true;
+    private property <string> last-action;
+    private property <bool> liked: false;
+    private property <length> column-width: (root.width - 120px) / 3;
+    private property <int> modal-example: 0;
+    private property <int> icon-columns: max(1, floor((root.width - 80px) / 120px));
+    private property <MynaIcon> selected-icon: { name: "home", source: MynaIcons.home };
+
+    ScrollView {
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: as-needed;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, catalogue.min-height);
+
+        catalogue := VerticalLayout {
+            padding: 40px;
+            spacing: 30px;
+            alignment: start;
+
+            HorizontalLayout {
+                spacing: 24px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text { text: "SwagUI"; color: SwagTheme.foreground; font-size: 34px; font-weight: 700; }
+                    Caption { text: "Slint UI kit for Rust"; font-size: 14px; }
+                }
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text { text: "Onest"; color: SwagTheme.foreground; font-size: 34px; font-weight: 700; }
+                    Caption { text: "Typeface"; font-size: 14px; }
+                }
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text { text: "Myna UI"; color: SwagTheme.foreground; font-size: 34px; font-weight: 700; }
+                    Caption { text: "Icons"; font-size: 14px; }
+                }
+            }
+
+            Rectangle { height: 1px; background: #222020; }
+
+            VerticalLayout {
+                spacing: 18px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    SectionTitle { text: "Buttons"; }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        Caption { text: root.last-action; vertical-alignment: center; }
+                        SwagButton {
+                            text: root.controls-enabled ? "Disable" : "Enable";
+                            kind: muted;
+                            height: 32px;
+                            min-width: 92px;
+                            preferred-width: 92px;
+                            clicked => { root.controls-enabled = !root.controls-enabled; }
+                        }
+                    }
+                }
+
+                GridLayout {
+                    spacing: 20px;
+
+                    Row {
+                        VerticalLayout {
+                            width: root.column-width;
+                            spacing: 9px;
+                            Caption { text: "Solid"; }
+                            SwagButton {
+                                text: "Create project";
+                                icon: MynaIcons.plus;
+                                enabled: root.controls-enabled;
+                                clicked => { root.last-action = "Create project"; }
+                            }
+                        }
+                        VerticalLayout {
+                            width: root.column-width;
+                            spacing: 9px;
+                            Caption { text: "Soft"; }
+                            SwagButton {
+                                text: "Continue";
+                                kind: soft;
+                                enabled: root.controls-enabled;
+                                clicked => { root.last-action = "Continue"; }
+                            }
+                        }
+                        VerticalLayout {
+                            width: root.column-width;
+                            spacing: 9px;
+                            Caption { text: "Glass"; }
+                            SwagButton {
+                                text: "View details";
+                                kind: glass;
+                                enabled: root.controls-enabled;
+                                clicked => { root.last-action = "View details"; }
+                            }
+                        }
+                    }
+
+                    Row {
+                        VerticalLayout {
+                            width: root.column-width;
+                            spacing: 9px;
+                            Caption { text: "Muted"; }
+                            SwagButton {
+                                text: "Go back";
+                                kind: muted;
+                                enabled: root.controls-enabled;
+                                clicked => { root.last-action = "Go back"; }
+                            }
+                        }
+                        VerticalLayout {
+                            width: root.column-width;
+                            spacing: 9px;
+                            Caption { text: "Success"; }
+                            SwagButton {
+                                text: "Confirm";
+                                icon: MynaIcons.check;
+                                kind: success;
+                                enabled: root.controls-enabled;
+                                clicked => { root.last-action = "Confirm"; }
+                            }
+                        }
+                        VerticalLayout {
+                            width: root.column-width;
+                            spacing: 9px;
+                            Caption { text: "Danger"; }
+                            SwagButton {
+                                text: "Cancel";
+                                icon: MynaIcons.x;
+                                kind: danger;
+                                enabled: root.controls-enabled;
+                                clicked => { root.last-action = "Cancel"; }
+                            }
+                        }
+                    }
+
+                    Row {
+                        VerticalLayout {
+                            width: root.column-width;
+                            spacing: 9px;
+                            Caption { text: "Blue"; }
+                            SwagButton {
+                                text: "Open project";
+                                kind: blue;
+                                enabled: root.controls-enabled;
+                                clicked => { root.last-action = "Open project"; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 28px;
+
+                VerticalLayout {
+                    spacing: 16px;
+                    SectionTitle { text: "Tabs"; }
+                    SwagTabs {
+                        animated: false;
+                        enabled: root.controls-enabled;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 16px;
+                    SectionTitle { text: "Motion"; }
+                    SwagTabs {
+                        current-index: 1;
+                        enabled: root.controls-enabled;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: "Inputs"; }
+
+                HorizontalLayout {
+                    spacing: 20px;
+                    alignment: start;
+
+                    SwagInput {
+                        width: root.column-width;
+                        label: "Search";
+                        placeholder: "Search anything";
+                        icon: MynaIcons.search;
+                        enabled: root.controls-enabled;
+                    }
+                    SwagInput {
+                        width: root.column-width;
+                        label: "Project name";
+                        text: "SwagUI";
+                        enabled: root.controls-enabled;
+                    }
+                    SwagInput {
+                        width: root.column-width;
+                        label: "Email";
+                        text: "hello@";
+                        error: "Enter a valid email";
+                        enabled: root.controls-enabled;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 20px;
+
+                    dynamic-search := SwagInput {
+                        width: root.column-width;
+                        label: "Dynamic search";
+                        placeholder: "Search components";
+                        icon: MynaIcons.search;
+                        enabled: root.controls-enabled;
+                        suggestions: root.search-suggestions;
+                        edited(query) => { root.search-edited(query); }
+                    }
+
+                    SwagTextArea {
+                        width: root.column-width * 2 + 20px;
+                        label: "Textarea";
+                        placeholder: "Write a message";
+                        enabled: root.controls-enabled;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 20px;
+
+                    SwagKeyCodeInput {
+                        width: root.column-width;
+                        label: "Key code";
+                        count: 3;
+                        mode: number;
+                        enabled: root.controls-enabled;
+                    }
+
+                    SwagMaskedInput {
+                        width: root.column-width;
+                        label: "Phone number";
+                        mask: "XXX-XXX-XXX";
+                        enabled: root.controls-enabled;
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: #222020; }
+
+            HorizontalLayout {
+                spacing: 28px;
+
+                VerticalLayout {
+                    spacing: 16px;
+                    SectionTitle { text: "Icon buttons"; }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 12px;
+
+                        SwagButton {
+                            text: "Add";
+                            icon: MynaIcons.plus;
+                            compact: true;
+                            enabled: root.controls-enabled;
+                            clicked => { root.last-action = "Add"; }
+                        }
+                        SwagButton {
+                            text: root.liked ? "Unlike" : "Like";
+                            icon: MynaIcons.heart;
+                            compact: true;
+                            kind: root.liked ? ButtonKind.danger : ButtonKind.muted;
+                            enabled: root.controls-enabled;
+                            accessible-checkable: true;
+                            accessible-checked: root.liked;
+                            clicked => { root.liked = !root.liked; }
+                        }
+                        SwagButton {
+                            text: "Next";
+                            icon: MynaIcons.arrow-right;
+                            compact: true;
+                            kind: glass;
+                            enabled: root.controls-enabled;
+                            clicked => { root.last-action = "Next"; }
+                        }
+                        SwagButton {
+                            text: "Unavailable";
+                            icon: MynaIcons.x;
+                            compact: true;
+                            kind: muted;
+                            enabled: false;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 16px;
+                    SectionTitle { text: "Palette"; }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 12px;
+                        for swatch in [#f5f5f5, #534d4d, #302c2c, #141414, #248a39, #9a3030, #2563eb]: Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: swatch;
+                            border-width: 1px;
+                            border-color: #ffffff20;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: #222020; }
+
+            VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: "Modals"; }
+
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 12px;
+
+                    default-modal-button := SwagButton {
+                        text: "Default";
+                        enabled: root.controls-enabled;
+                        clicked => {
+                            root.modal-example = 0;
+                            modal.open = true;
+                        }
+                    }
+                    confirmation-modal-button := SwagButton {
+                        text: "Confirmation";
+                        kind: success;
+                        enabled: root.controls-enabled;
+                        clicked => {
+                            root.modal-example = 1;
+                            modal.open = true;
+                        }
+                    }
+                    danger-modal-button := SwagButton {
+                        text: "Danger";
+                        kind: danger;
+                        enabled: root.controls-enabled;
+                        clicked => {
+                            root.modal-example = 2;
+                            modal.open = true;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: #222020; }
+
+            VerticalLayout {
+                spacing: 16px;
+
+                HorizontalLayout {
+                    spacing: 20px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        SectionTitle { text: "MynaUI icons"; vertical-alignment: center; }
+                        Caption { text: root.icon-items.length; vertical-alignment: center; }
+                    }
+
+                    SwagInput {
+                        width: 300px;
+                        placeholder: "Search icons";
+                        icon: MynaIcons.search;
+                        edited(query) => { root.icon-search-edited(query); }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 12px;
+
+                    Rectangle {
+                        width: 24px;
+                        height: 28px;
+                        Image {
+                            y: 2px;
+                            width: 24px;
+                            height: 24px;
+                            source: root.selected-icon.source;
+                            colorize: SwagTheme.foreground;
+                            accessible-role: none;
+                        }
+                    }
+
+                    Text {
+                        text: "icon: MynaIcons." + root.selected-icon.name + ";";
+                        color: SwagTheme.secondary;
+                        font-family: "Consolas";
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    height: floor((root.icon-items.length + root.icon-columns - 1) / root.icon-columns) * 84px;
+
+                    for item[index] in root.icon-items: Rectangle {
+                        x: Math.mod(index, root.icon-columns) * self.width;
+                        y: floor(index / root.icon-columns) * 84px;
+                        width: parent.width / root.icon-columns;
+                        height: 84px;
+                        border-radius: 12px;
+                        background: icon-touch.has-hover || root.selected-icon.name == item.name ? SwagTheme.surface : transparent;
+                        accessible-role: button;
+                        accessible-label: item.name;
+                        accessible-action-default => { root.selected-icon = item; }
+                        animate background { duration: SwagTheme.motion; }
+
+                        Image {
+                            x: (parent.width - self.width) / 2;
+                            y: 12px;
+                            width: 24px;
+                            height: 24px;
+                            source: item.source;
+                            colorize: SwagTheme.foreground;
+                            accessible-role: none;
+                        }
+
+                        Text {
+                            x: 4px;
+                            y: 48px;
+                            width: parent.width - 8px;
+                            height: 20px;
+                            text: item.name;
+                            color: SwagTheme.secondary;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+
+                        icon-touch := TouchArea {
+                            clicked => { root.selected-icon = item; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    SwagSearchPopup {
+        open: dynamic-search.show-suggestions && !modal.open && dynamic-search.suggestions-y > 0px && dynamic-search.suggestions-y < root.height;
+        suggestions: root.search-suggestions;
+        current-index: dynamic-search.suggestion-index;
+        anchor-x: dynamic-search.suggestions-x;
+        anchor-y: dynamic-search.suggestions-y;
+        anchor-width: dynamic-search.suggestions-width;
+        selected(index) => { dynamic-search.select-suggestion(index); }
+    }
+
+    modal := SwagModal {
+        title: root.modal-example == 0 ? "Project created" : root.modal-example == 1 ? "Save changes?" : "Delete project?";
+        message: root.modal-example == 2 ? "This action cannot be undone." : "";
+        confirm-text: root.modal-example == 0 ? "Done" : root.modal-example == 1 ? "Save" : "Delete";
+        cancel-text: root.modal-example == 0 ? "" : "Cancel";
+        confirm-kind: root.modal-example == 0 ? ButtonKind.solid : root.modal-example == 1 ? ButtonKind.success : ButtonKind.danger;
+        confirmed => {
+            root.last-action = root.modal-example == 0 ? "Done" : root.modal-example == 1 ? "Saved" : "Deleted";
+        }
+        closed => {
+            if root.modal-example == 0 { default-modal-button.focus(); }
+            else if root.modal-example == 1 { confirmation-modal-button.focus(); }
+            else { danger-modal-button.focus(); }
+        }
+    }
+}

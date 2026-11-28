@@ -1,0 +1,839 @@
+import "../assets/fonts/Onest.ttf";
+import { ScrollView } from "std-widgets.slint";
+import { MynaIcons } from "icons.slint";
+
+export global SwagTheme {
+    out property <color> background: #050505;
+    out property <color> surface: #141414;
+    out property <color> raised: #292727;
+    out property <color> border: #343232;
+    out property <color> foreground: #f7f7f7;
+    out property <color> secondary: #a6a3a3;
+    out property <color> placeholder: #858181;
+    out property <color> focus: #c8c4c4;
+    out property <color> danger: #ed8989;
+    out property <length> control-height: 48px;
+    out property <length> font-size: 15px;
+    out property <duration> motion: 160ms;
+}
+
+export enum ButtonKind { solid, soft, muted, glass, success, danger, blue, ghost }
+
+export enum CodeInputMode { number, text, key }
+
+export struct CodeEdit {
+    cells: [string],
+    value: string,
+    next-index: int,
+    complete: bool,
+}
+
+export struct MaskEdit {
+    value: string,
+    text: string,
+    cursor: int,
+    complete: bool,
+}
+
+export global InputLogic {
+    in-out property <bool> ready: false;
+    callback edit-code([string], int, string, int, CodeInputMode) -> CodeEdit;
+    callback edit-mask(string, string, string, int, int) -> MaskEdit;
+}
+
+export component SwagButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <ButtonKind> kind: solid;
+    in property <bool> enabled: true;
+    in property <bool> compact: false;
+    out property <bool> has-focus: focus.has-focus;
+    out property <bool> pressed: root.enabled && (touch.pressed || root.key-down);
+    private property <bool> key-down;
+    private property <bool> keyboard-focus;
+    private property <length> icon-size: root.compact ? 22px : 19px;
+    private property <color> foreground: !root.enabled ? #777373 : root.kind == ButtonKind.solid ? #1b1919 : SwagTheme.foreground;
+    callback clicked;
+
+    public function focus-from-keyboard() {
+        focus.focus();
+        root.keyboard-focus = true;
+    }
+
+    min-width: root.kind == ButtonKind.ghost ? content.min-width : root.compact ? SwagTheme.control-height : content.min-width;
+    preferred-width: root.kind == ButtonKind.ghost ? content.preferred-width : root.compact ? SwagTheme.control-height : max(140px, content.preferred-width);
+    horizontal-stretch: root.kind == ButtonKind.ghost ? 0 : 1;
+    height: root.kind == ButtonKind.ghost ? root.icon-size + 12px : SwagTheme.control-height;
+    border-radius: root.kind == ButtonKind.ghost ? 10px : self.height / 2;
+    border-width: root.kind == ButtonKind.glass || root.kind == ButtonKind.success || root.kind == ButtonKind.danger || root.kind == ButtonKind.blue ? 1px : 0px;
+    border-color: !root.enabled ? SwagTheme.border : root.kind == ButtonKind.success ? @linear-gradient(100deg, #38894a, #7acb8a) : root.kind == ButtonKind.danger ? @linear-gradient(100deg, #a74949, #df8989) : root.kind == ButtonKind.blue ? @linear-gradient(100deg, #4081e8, #8cb7ff) : #494343;
+    background: root.kind == ButtonKind.ghost ? (root.enabled && touch.has-hover ? SwagTheme.raised : transparent) : !root.enabled ? #1c1a1a : root.kind == ButtonKind.solid ? #f5f5f5 : root.kind == ButtonKind.soft ? #534d4d : root.kind == ButtonKind.muted ? #302c2c : root.kind == ButtonKind.success ? #248a39 : root.kind == ButtonKind.danger ? #9a3030 : root.kind == ButtonKind.blue ? #2563eb : @linear-gradient(110deg, #ffffff1c, #ffffff2b);
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    animate background, border-color { duration: SwagTheme.motion; }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        background: root.kind == ButtonKind.ghost ? transparent : root.pressed ? (root.kind == ButtonKind.solid ? #00000020 : #ffffff18) : touch.has-hover && root.enabled ? (root.kind == ButtonKind.solid ? #0000000d : #ffffff0c) : transparent;
+        animate background { duration: 100ms; }
+    }
+
+    content := HorizontalLayout {
+        padding-left: root.kind == ButtonKind.ghost ? 6px : root.compact ? 0px : 22px;
+        padding-right: root.kind == ButtonKind.ghost ? 6px : root.compact ? 0px : 22px;
+        spacing: 9px;
+        alignment: center;
+
+        if root.icon.width > 0: Rectangle {
+            width: root.icon-size;
+            Image {
+                source: root.icon;
+                y: (parent.height - self.height) / 2;
+                width: root.icon-size;
+                height: root.icon-size;
+                colorize: root.foreground;
+                accessible-role: none;
+            }
+        }
+
+        if !root.compact: Text {
+            text: root.text;
+            color: root.foreground;
+            font-family: "Onest";
+            font-size: SwagTheme.font-size;
+            font-weight: 500;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down { root.keyboard-focus = false; }
+        }
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-gained(reason) => {
+            root.keyboard-focus = reason == FocusReason.tab-navigation;
+        }
+        focus-lost => { root.keyboard-focus = false; }
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.keyboard-focus = true;
+                if !root.key-down { root.key-down = true; }
+                return accept;
+            }
+            return reject;
+        }
+        key-released(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                if root.key-down {
+                    root.key-down = false;
+                    root.clicked();
+                }
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => { if !self.has-focus { root.key-down = false; } }
+    }
+
+    if root.has-focus && root.enabled && root.keyboard-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: SwagTheme.focus;
+        background: transparent;
+    }
+}
+
+export component SwagModal inherits Rectangle {
+    in-out property <bool> open: false;
+    in property <string> title;
+    in property <string> message;
+    in property <string> confirm-text: "Continue";
+    in property <string> cancel-text: "Cancel";
+    in property <ButtonKind> confirm-kind: solid;
+    in property <bool> dismiss-on-backdrop: true;
+    callback confirmed;
+    callback closed;
+
+    public function close() { root.open = false; }
+
+    changed open => {
+        if root.open {
+            if root.cancel-text != "" { cancel-button.focus(); }
+            else { confirm-button.focus(); }
+        } else {
+            root.closed();
+        }
+    }
+
+    width: 100%;
+    height: 100%;
+    visible: root.open;
+    z: 1;
+    background: #000000a6;
+    forward-focus: modal-focus;
+
+    TouchArea {
+        clicked => { if root.dismiss-on-backdrop { root.close(); } }
+        scroll-event => { return accept; }
+    }
+
+    modal-focus := FocusScope {
+        enabled: root.open;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            if event.text == Key.Tab {
+                if event.modifiers.shift {
+                    if close-button.has-focus { confirm-button.focus-from-keyboard(); }
+                    else if cancel-button.has-focus || root.cancel-text == "" { close-button.focus-from-keyboard(); }
+                    else { cancel-button.focus-from-keyboard(); }
+                } else {
+                    if confirm-button.has-focus { close-button.focus-from-keyboard(); }
+                    else if cancel-button.has-focus || root.cancel-text == "" { confirm-button.focus-from-keyboard(); }
+                    else { cancel-button.focus-from-keyboard(); }
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(460px, root.width - 48px);
+            height: modal-content.preferred-height;
+            border-radius: 24px;
+            border-width: 1px;
+            border-color: SwagTheme.border;
+            background: SwagTheme.surface;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            accessible-description: root.message;
+
+            TouchArea {
+                scroll-event => { return accept; }
+            }
+
+            modal-content := VerticalLayout {
+                padding: 28px;
+                spacing: 24px;
+
+                HorizontalLayout {
+                    spacing: 16px;
+
+                    Text {
+                        text: root.title;
+                        color: SwagTheme.foreground;
+                        font-family: "Onest";
+                        font-size: 24px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                    }
+
+                    close-button := SwagButton {
+                        text: "Close";
+                        icon: MynaIcons.x;
+                        compact: true;
+                        kind: ghost;
+                        enabled: root.open;
+                        clicked => { root.close(); }
+                    }
+                }
+
+                if root.message != "": Text {
+                    text: root.message;
+                    color: SwagTheme.secondary;
+                    font-family: "Onest";
+                    font-size: SwagTheme.font-size;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: end;
+
+                    cancel-button := SwagButton {
+                        text: root.cancel-text;
+                        kind: muted;
+                        visible: root.cancel-text != "";
+                        enabled: root.open && root.cancel-text != "";
+                        clicked => { root.close(); }
+                    }
+
+                    confirm-button := SwagButton {
+                        text: root.confirm-text;
+                        kind: root.confirm-kind;
+                        enabled: root.open;
+                        clicked => {
+                            root.close();
+                            root.confirmed();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SwagTabs inherits Rectangle {
+    in property <[string]> tabs: ["Overview", "Activity", "Settings"];
+    in-out property <int> current-index: 0;
+    in property <bool> enabled: true;
+    in property <bool> animated: true;
+    callback selected(int);
+    private property <int> active-index: max(0, min(root.current-index, root.tabs.length - 1));
+    private property <bool> keyboard-navigation: false;
+    private property <length> tab-width: (root.width - 12px) / max(1, root.tabs.length);
+    private property <float> indicator-index: root.active-index;
+
+    animate indicator-index { duration: root.animated ? 240ms : 0ms; easing: ease-in-out; }
+
+    height: SwagTheme.control-height;
+    min-width: max(180px, root.tabs.length * 90px);
+    border-radius: self.height / 2;
+    background: #252222;
+    accessible-role: tab-list;
+
+    Rectangle {
+        visible: root.tabs.length > 0;
+        x: 6px + root.indicator-index * root.tab-width;
+        y: 6px;
+        width: root.tab-width;
+        height: root.height - 12px;
+        border-radius: self.height / 2;
+        background: root.enabled ? #4a4444 : #302c2c;
+    }
+
+    for label[index] in root.tabs: FocusScope {
+        private property <bool> is-current: root.active-index == index;
+        x: 6px + index * root.tab-width;
+        y: 6px;
+        width: root.tab-width;
+        height: root.height - 12px;
+        enabled: root.enabled;
+        focus-on-tab-navigation: self.is-current;
+        focus-gained(reason) => {
+            if reason == FocusReason.tab-navigation { root.keyboard-navigation = true; }
+        }
+        accessible-role: tab;
+        accessible-label: label;
+        accessible-enabled: root.enabled;
+        accessible-item-index: index;
+        accessible-item-selectable: true;
+        accessible-item-selected: self.is-current;
+        changed is-current => {
+            if self.is-current && root.keyboard-navigation { self.focus(); }
+        }
+        accessible-action-default => {
+            root.keyboard-navigation = false;
+            root.current-index = index;
+            root.selected(index);
+        }
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == Key.Home || event.text == Key.End {
+                root.keyboard-navigation = true;
+                root.current-index = event.text == Key.Home ? 0 : event.text == Key.End ? root.tabs.length - 1 : Math.mod(root.active-index + (event.text == Key.RightArrow ? 1 : root.tabs.length - 1), root.tabs.length);
+                root.selected(root.current-index);
+                return accept;
+            }
+            if event.text == Key.Space || event.text == Key.Return {
+                root.current-index = index;
+                root.selected(index);
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            border-radius: self.height / 2;
+            background: touch.has-hover && root.enabled && !parent.is-current && abs(root.indicator-index - root.active-index) < 0.001 ? #ffffff09 : transparent;
+            border-width: parent.has-focus && root.keyboard-navigation ? 1px : 0px;
+            border-color: SwagTheme.focus;
+
+            Text {
+                text: label;
+                color: !root.enabled ? #777373 : root.active-index == index ? SwagTheme.foreground : #bbb6b6;
+                font-family: "Onest";
+                font-size: 14px;
+                font-weight: root.active-index == index ? 500 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+
+            touch := TouchArea {
+                enabled: root.enabled;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down { root.keyboard-navigation = false; }
+                }
+                clicked => {
+                    root.keyboard-navigation = false;
+                    root.current-index = index;
+                    root.selected(index);
+                }
+            }
+        }
+    }
+}
+
+export component SwagInput inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text <=> input.text;
+    in property <bool> enabled: true;
+    in property <bool> read-only: false;
+    in property <bool> multiline: false;
+    in property <length> field-height: root.multiline ? 144px : SwagTheme.control-height;
+    in property <length> horizontal-padding: 17px;
+    in property <TextHorizontalAlignment> text-alignment: left;
+    in property <string> error;
+    in property <image> icon;
+    in property <[string]> suggestions;
+    out property <bool> has-focus: input.has-focus;
+    out property <int> cursor-offset: input.cursor-position-byte-offset;
+    private property <bool> suggestions-open: false;
+    out property <int> suggestion-index: -1;
+    out property <bool> show-suggestions: root.suggestions-open && root.enabled && !root.read-only && !root.multiline && root.text != "" && root.suggestions.length > 0;
+    out property <length> suggestions-x: field.absolute-position.x;
+    out property <length> suggestions-y: field.absolute-position.y + field.height + 8px;
+    out property <length> suggestions-width: field.width;
+    callback edited(string);
+    callback accepted(string);
+    callback suggestion-selected(string);
+    callback key-pressed(KeyEvent) -> EventResult;
+
+    key-pressed(event) => { return reject; }
+
+    public function select-all() { input.select-all(); }
+    public function set-selection(anchor: int, cursor: int) { input.set-selection-offsets(anchor, cursor); }
+
+    public function dismiss-suggestions() { root.suggestions-open = false; }
+
+    public function select-suggestion(index: int) {
+        if index < 0 || index >= root.suggestions.length { return; }
+        root.text = root.suggestions[index];
+        root.suggestions-open = false;
+        root.suggestion-index = -1;
+        input.focus();
+        root.suggestion-selected(root.text);
+    }
+
+    changed has-focus => {
+        if !root.has-focus { root.suggestions-open = false; }
+    }
+    changed suggestions => { root.suggestion-index = -1; }
+
+    spacing: 8px;
+    alignment: start;
+    min-width: 160px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    forward-focus: input;
+
+    if root.label != "": Text {
+        text: root.label;
+        color: SwagTheme.secondary;
+        font-family: "Onest";
+        font-size: 13px;
+    }
+
+    field := Rectangle {
+        height: root.field-height;
+        border-radius: 16px;
+        background: root.enabled ? SwagTheme.surface : #101010;
+        border-width: 1px;
+        border-color: root.error != "" ? SwagTheme.danger : touch.has-hover && root.enabled ? #615959 : SwagTheme.border;
+        animate border-color { duration: SwagTheme.motion; }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: MouseCursor.text;
+            clicked => { input.focus(); }
+        }
+
+        HorizontalLayout {
+            padding-left: root.horizontal-padding;
+            padding-right: root.horizontal-padding;
+            padding-top: root.multiline ? 14px : 0px;
+            padding-bottom: root.multiline ? 14px : 0px;
+            spacing: 10px;
+
+            if root.icon.width > 0: Rectangle {
+                width: 19px;
+                Image {
+                    source: root.icon;
+                    y: (parent.height - self.height) / 2;
+                    width: 19px;
+                    height: 19px;
+                    colorize: SwagTheme.secondary;
+                    accessible-role: none;
+                }
+            }
+
+            Rectangle {
+                min-width: 0px;
+                horizontal-stretch: 1;
+                clip: true;
+
+                Text {
+                    x: 0px;
+                    width: 100%;
+                    height: 100%;
+                    visible: input.text == "" && input.preedit-text == "";
+                    text: root.placeholder;
+                    color: SwagTheme.placeholder;
+                    font-family: "Onest";
+                    font-size: SwagTheme.font-size;
+                    horizontal-alignment: root.text-alignment;
+                    vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
+                    wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
+                    accessible-role: none;
+                }
+
+                input-scroll := ScrollView {
+                    width: 100%;
+                    height: 100%;
+                    enabled: root.enabled;
+                    horizontal-scrollbar-policy: always-off;
+                    vertical-scrollbar-policy: root.multiline ? ScrollBarPolicy.as-needed : ScrollBarPolicy.always-off;
+                    content-width: self.visible-width;
+                    content-height: root.multiline ? max(self.visible-height, input.preferred-height) : self.visible-height;
+
+                    input := TextInput {
+                        x: 0px;
+                        width: input-scroll.visible-width;
+                        height: root.multiline ? max(input-scroll.visible-height, self.preferred-height) : input-scroll.visible-height;
+                        enabled: root.enabled;
+                        read-only: root.read-only;
+                        single-line: !root.multiline;
+                        wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
+                        color: root.enabled ? SwagTheme.foreground : #777373;
+                        font-family: "Onest";
+                        font-size: SwagTheme.font-size;
+                        horizontal-alignment: root.text-alignment;
+                        vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
+                        page-height: input-scroll.visible-height;
+                        selection-background-color: #625959;
+                        selection-foreground-color: #ffffff;
+                        accessible-label: root.label;
+                        accessible-placeholder-text: root.placeholder;
+                        accessible-description: root.error;
+                        cursor-position-changed(position) => {
+                            if root.multiline {
+                                let maximum-scroll = max(0px, input-scroll.content-height - input-scroll.visible-height);
+                                let cursor-bottom = position.y + SwagTheme.font-size * 1.5;
+                                if position.y + input-scroll.content-y < 0px {
+                                    input-scroll.content-y = -min(maximum-scroll, position.y);
+                                } else if cursor-bottom + input-scroll.content-y > input-scroll.visible-height {
+                                    input-scroll.content-y = -min(maximum-scroll, cursor-bottom - input-scroll.visible-height);
+                                }
+                            }
+                        }
+                        key-pressed(event) => {
+                            if root.key-pressed(event) == EventResult.accept { return accept; }
+                            if event.text == Key.Escape && root.suggestions-open {
+                                root.suggestions-open = false;
+                                return accept;
+                            }
+                            if root.show-suggestions {
+                                if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                                    root.suggestion-index = root.suggestion-index < 0 ? (event.text == Key.DownArrow ? 0 : root.suggestions.length - 1) : Math.mod(root.suggestion-index + (event.text == Key.DownArrow ? 1 : root.suggestions.length - 1), root.suggestions.length);
+                                    return accept;
+                                }
+                                if event.text == Key.Return && root.suggestion-index >= 0 {
+                                    root.select-suggestion(root.suggestion-index);
+                                    return accept;
+                                }
+                            }
+                            return reject;
+                        }
+                        edited => {
+                            root.suggestion-index = -1;
+                            root.suggestions-open = !root.multiline;
+                            root.edited(self.text);
+                        }
+                        accepted => { root.accepted(self.text); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.error != "": Text {
+        text: root.error;
+        color: SwagTheme.danger;
+        font-family: "Onest";
+        font-size: 12px;
+    }
+}
+
+export component SwagTextArea inherits SwagInput {
+    multiline: true;
+}
+
+export component SwagKeyCodeInput inherits VerticalLayout {
+    in property <string> label;
+    in property <int> count: 3;
+    in property <CodeInputMode> mode: number;
+    in property <bool> enabled: true;
+    out property <[string]> cells;
+    out property <string> value;
+    out property <bool> complete: false;
+    private property <int> active-index: -1;
+    private property <bool> logic-ready: InputLogic.ready;
+    callback edited(string);
+    callback completed(string);
+
+    spacing: 8px;
+    alignment: start;
+    min-width: 160px;
+    vertical-stretch: 0;
+
+    function update(index: int, inserted: string) {
+        if !root.logic-ready { return; }
+        let previous-value = root.value;
+        let result = InputLogic.edit-code(root.cells, index, inserted, root.count, root.mode);
+        root.cells = result.cells;
+        root.value = result.value;
+        root.complete = result.complete;
+        if index >= 0 { root.active-index = result.next-index; }
+        else if root.active-index >= root.count { root.active-index = max(-1, root.count - 1); }
+        if root.value != previous-value {
+            root.edited(root.value);
+            if root.complete { root.completed(root.value); }
+        }
+    }
+
+    changed logic-ready => { root.update(-1, ""); }
+    changed count => { root.update(-1, ""); }
+    changed mode => { root.update(-1, ""); }
+    changed active-index => {
+        let cell-left = root.active-index * (SwagTheme.control-height + 10px);
+        if cell-left + code-scroll.content-x < 0px {
+            code-scroll.content-x = -max(0px, cell-left);
+        } else if cell-left + SwagTheme.control-height + code-scroll.content-x > code-scroll.visible-width {
+            code-scroll.content-x = min(0px, code-scroll.visible-width - cell-left - SwagTheme.control-height);
+        }
+    }
+
+    if root.label != "": Text {
+        text: root.label;
+        color: SwagTheme.secondary;
+        font-family: "Onest";
+        font-size: 13px;
+    }
+
+    code-scroll := ScrollView {
+        height: SwagTheme.control-height + 8px;
+        horizontal-scrollbar-policy: as-needed;
+        vertical-scrollbar-policy: always-off;
+        content-width: max(self.visible-width, code-row.min-width);
+        content-height: self.visible-height;
+
+        code-row := HorizontalLayout {
+            height: SwagTheme.control-height;
+            spacing: 10px;
+            alignment: start;
+
+            for cell-index in max(0, root.count): SwagInput {
+                private property <string> cell-value: root.cells[cell-index];
+                private property <bool> active: root.active-index == cell-index;
+                min-width: SwagTheme.control-height;
+                preferred-width: SwagTheme.control-height;
+                horizontal-stretch: 0;
+                horizontal-padding: 8px;
+                text-alignment: center;
+                text: self.cell-value;
+                enabled: root.enabled;
+
+                changed cell-value => { self.text = self.cell-value; }
+                changed active => {
+                    if self.active && root.enabled { self.focus(); self.select-all(); }
+                }
+                changed has-focus => {
+                    if self.has-focus { root.active-index = cell-index; self.select-all(); }
+                }
+                edited(inserted) => {
+                    root.update(cell-index, inserted);
+                    self.text = root.cells[cell-index];
+                    if root.active-index == cell-index { self.select-all(); }
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Backspace && self.text == "" && cell-index > 0 {
+                        root.update(cell-index - 1, "");
+                        return accept;
+                    }
+                    if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                        root.active-index = max(0, min(root.count - 1, cell-index + (event.text == Key.RightArrow ? 1 : -1)));
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+        }
+    }
+}
+
+export component SwagMaskedInput inherits SwagInput {
+    in property <string> mask: "XXX-XXX-XXX";
+    in-out property <string> value;
+    out property <bool> complete: false;
+    private property <string> previous-text;
+    private property <string> previous-value;
+    private property <int> deletion: 0;
+    private property <bool> logic-ready: InputLogic.ready;
+    callback value-edited(string);
+    callback completed(string);
+
+    placeholder: root.mask;
+
+    function apply-mask(candidate: string, cursor: int, deletion: int, notify: bool) {
+        if !root.logic-ready { return; }
+        let previous-value = root.value;
+        let result = InputLogic.edit-mask(root.mask, root.previous-text, candidate, cursor, deletion);
+        root.previous-value = result.value;
+        root.value = result.value;
+        root.text = result.text;
+        root.previous-text = result.text;
+        root.complete = result.complete;
+        root.set-selection(result.cursor, result.cursor);
+        if notify && root.value != previous-value {
+            root.value-edited(root.value);
+            if root.complete { root.completed(root.value); }
+        }
+    }
+
+    changed logic-ready => { root.apply-mask(root.value, -1, 0, false); }
+    changed mask => { root.apply-mask(root.value, -1, 0, false); }
+    changed value => {
+        if root.value != root.previous-value { root.apply-mask(root.value, -1, 0, false); }
+    }
+    edited(candidate) => {
+        root.apply-mask(candidate, root.cursor-offset, root.deletion, true);
+        root.deletion = 0;
+    }
+    key-pressed(event) => {
+        root.deletion = event.text == Key.Backspace ? -1 : event.text == Key.Delete ? 1 : 0;
+        return reject;
+    }
+}
+
+export component SwagSearchPopup inherits Rectangle {
+    in property <bool> open;
+    in property <[string]> suggestions;
+    in property <int> current-index: -1;
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> anchor-width;
+    callback selected(int);
+    private property <float> reveal: root.open ? 1 : 0;
+    private property <length> space-below: max(0px, root.height - root.anchor-y - 8px);
+    private property <length> space-above: max(0px, root.anchor-y - SwagTheme.control-height - 24px);
+    private property <length> desired-height: min(5, root.suggestions.length) * 36px + 12px;
+    private property <bool> place-below: root.space-below >= root.desired-height || root.space-below >= root.space-above;
+
+    animate reveal { duration: SwagTheme.motion; easing: ease-out; }
+
+    width: 100%;
+    height: 100%;
+    visible: root.open || root.reveal > 0;
+    opacity: root.reveal;
+    z: 1;
+
+    changed suggestions => { suggestion-scroll.content-y = 0px; }
+    changed open => { if root.open { suggestion-scroll.content-y = 0px; } }
+    changed current-index => {
+        if root.current-index < 0 {
+            suggestion-scroll.content-y = 0px;
+        } else {
+            let row-top = root.current-index * 36px;
+            if row-top < -suggestion-scroll.content-y {
+                suggestion-scroll.content-y = -row-top;
+            } else if row-top + 36px > -suggestion-scroll.content-y + suggestion-scroll.visible-height {
+                suggestion-scroll.content-y = suggestion-scroll.visible-height - row-top - 36px;
+            }
+        }
+    }
+
+    Rectangle {
+        x: max(8px, min(root.anchor-x, root.width - self.width - 8px));
+        y: (root.place-below ? root.anchor-y : root.anchor-y - SwagTheme.control-height - 16px - self.height) + (1 - root.reveal) * 6px;
+        width: min(root.anchor-width, root.width - 16px);
+        height: min(root.desired-height, max(root.space-below, root.space-above));
+        clip: true;
+        border-radius: 14px;
+        background: SwagTheme.surface;
+        border-width: 1px;
+        border-color: SwagTheme.border;
+
+        suggestion-scroll := ScrollView {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: max(0px, parent.height - 12px);
+            enabled: root.open;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: as-needed;
+            content-width: self.visible-width;
+            content-height: root.suggestions.length * 36px;
+            accessible-role: list;
+
+            for suggestion[index] in root.suggestions: Rectangle {
+                y: index * 36px;
+                width: suggestion-scroll.visible-width;
+                height: 36px;
+                border-radius: 8px;
+                background: suggestion-touch.has-hover || root.current-index == index ? SwagTheme.raised : transparent;
+                accessible-role: list-item;
+                accessible-label: suggestion;
+                accessible-item-selectable: true;
+                accessible-item-selected: root.current-index == index;
+                accessible-action-default => { if root.open { root.selected(index); } }
+
+                Text {
+                    x: 11px;
+                    width: parent.width - 22px;
+                    height: 100%;
+                    text: suggestion;
+                    color: SwagTheme.foreground;
+                    font-family: "Onest";
+                    font-size: SwagTheme.font-size;
+                    horizontal-alignment: left;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+
+                suggestion-touch := TouchArea {
+                    enabled: root.open;
+                    clicked => { root.selected(index); }
+                }
+            }
+        }
+    }
+}
