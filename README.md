@@ -1,4 +1,4 @@
-# SwagUI
+# SwagUI - Slint (Rust) UI Components
 
 A Slint and Rust UI kit with a dark theme, the Onest typeface, 160 MynaUI icons, and an interactive component gallery.
 
