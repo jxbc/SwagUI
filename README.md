@@ -1,56 +1,51 @@
 # SwagUI
 
-UI-kit на Slint и Rust с тёмной темой, шрифтом Onest и 160 иконками MynaUI. В проект входит приложение-каталог с интерактивными примерами.
+A Slint and Rust UI kit with a dark theme, the Onest typeface, 160 MynaUI icons, and an interactive component gallery.
 
-Сейчас это исходники компонентов и desktop-пример, а не отдельный опубликованный Cargo crate. Компоненты можно перенести в другой Slint-проект вместе с ресурсами.
+![SwagUI component gallery](docs/screenshots/swag-ui.png)
 
-## Содержание
+## Contents
 
-- [Запуск и сборка](#запуск-и-сборка)
-- [Структура проекта](#структура-проекта)
-- [Подключение в свой проект](#подключение-в-свой-проект)
-- [Кнопки](#кнопки)
-- [Табы](#табы)
-- [Обычный инпут](#обычный-инпут)
+- [Running and building](#running-and-building)
+- [Project structure](#project-structure)
+- [Using SwagUI in your project](#using-swagui-in-your-project)
+- [Buttons](#buttons)
+- [Tabs](#tabs)
+- [Text input](#text-input)
 - [Textarea](#textarea)
 - [Dynamic search](#dynamic-search)
 - [Key-code-input](#key-code-input)
-- [Инпут с маской](#инпут-с-маской)
-- [Инициализация InputLogic](#инициализация-inputlogic)
-- [Модальные окна](#модальные-окна)
-- [Иконки MynaUI](#иконки-mynaui)
-- [Тема и размеры](#тема-и-размеры)
-- [Связь Slint и Rust](#связь-slint-и-rust)
-- [Прокрутка и слои](#прокрутка-и-слои)
-- [Проверки](#проверки)
-- [Загрузка в свой Git-репозиторий](#загрузка-в-свой-git-репозиторий)
-- [Ресурсы и лицензии](#ресурсы-и-лицензии)
+- [Masked input](#masked-input)
+- [Setting up InputLogic](#setting-up-inputlogic)
+- [Modals](#modals)
+- [MynaUI icons](#mynaui-icons)
+- [Theme and sizing](#theme-and-sizing)
+- [Connecting Slint and Rust](#connecting-slint-and-rust)
+- [Scrolling and overlays](#scrolling-and-overlays)
+- [Checks](#checks)
+- [Resources and licenses](#resources-and-licenses)
 
-## Запуск и сборка
+## Running and building
 
-Требования:
+Requirements:
 
-- Rust 1.95 или новее и Cargo.
-- Для Windows MSVC — Visual Studio Build Tools с инструментами C++ и Windows SDK.
-- Системные зависимости своей платформы из [инструкции Slint](https://docs.slint.dev/latest/docs/slint/guide/getting-started/).
-
-В проекте закреплены `slint` и `slint-build` версии `1.19.1`. Используются Winit, FemtoVG и интеграция с accessibility API.
+- Rust 1.95 or later and Cargo.
+- On Windows with MSVC: Visual Studio Build Tools with C++ tools and the Windows SDK.
+- Platform dependencies listed in the [Slint setup guide](https://docs.slint.dev/latest/docs/slint/guide/getting-started/).
 
 ```sh
 cargo run --locked
 ```
 
-Первая сборка скачивает зависимости. Шрифт и SVG встраиваются в приложение; при обычном запуске сеть для них не нужна.
-
-Сборка release:
+Build a release:
 
 ```sh
 cargo build --release --locked
 ```
 
-Windows-приложение появится в `target/release/swag-ui.exe`. Для сборки без скачивания уже закешированных зависимостей добавьте `--offline`.
+On Windows, the executable is `target/release/swag-ui.exe`. Add `--offline` to build using cached dependencies.
 
-## Структура проекта
+## Project structure
 
 ```text
 SwagUI/
@@ -75,23 +70,23 @@ SwagUI/
   README.md
 ```
 
-| Файл | Назначение |
+| File | Purpose |
 | --- | --- |
-| `ui/swag.slint` | Общая тема, компоненты, типы и глобальный интерфейс `InputLogic` |
-| `ui/icons.slint` | Именованные изображения `MynaIcons` и модель `MynaIcons.all` |
-| `ui/app-window.slint` | Каталог и примеры подключения компонентов |
-| `src/main.rs` | Запуск, обработчики кода и маски, фильтрация поиска, unit-тесты |
-| `build.rs` | Компиляция Slint, стиль `fluent-dark` и встраивание ресурсов |
-| `Cargo.lock` | Зафиксированное дерево зависимостей приложения |
+| `ui/swag.slint` | Shared theme, components, and `InputLogic` |
+| `ui/icons.slint` | Named `MynaIcons` images and the `MynaIcons.all` model |
+| `ui/app-window.slint` | Component gallery and usage examples |
+| `src/main.rs` | Application entry point, input handlers, search, and tests |
+| `build.rs` | Slint build configuration |
+| `Cargo.lock` | Dependency lockfile |
 
-## Подключение в свой проект
+## Using SwagUI in your project
 
-1. Скопируйте `ui/swag.slint`, `ui/icons.slint` и каталог `assets`, сохранив относительные пути: `ui` и `assets` находятся рядом.
-2. Подключите зависимости из `Cargo.toml` и компиляцию из `build.rs`.
-3. Создайте своё окно и импортируйте нужные компоненты.
-4. Для `SwagKeyCodeInput` и `SwagMaskedInput` также подключите [InputLogic](#инициализация-inputlogic).
+1. Copy `ui/swag.slint`, `ui/icons.slint`, and the `assets` directory. Keep `ui` and `assets` next to each other.
+2. Add the dependencies from `Cargo.toml` and the build configuration from `build.rs`.
+3. Create your window and import the components you need.
+4. For `SwagKeyCodeInput` and `SwagMaskedInput`, also [set up InputLogic](#setting-up-inputlogic).
 
-Зависимости:
+Dependencies:
 
 ```toml
 [dependencies]
@@ -113,7 +108,7 @@ fn main() {
 }
 ```
 
-Минимальное `ui/app-window.slint`:
+Minimal `ui/app-window.slint`:
 
 ```slint
 import { SwagTheme, SwagButton, SwagInput } from "swag.slint";
@@ -146,7 +141,7 @@ export component AppWindow inherits Window {
 }
 ```
 
-Минимальное `src/main.rs` для этого окна:
+Minimal `src/main.rs` for this window:
 
 ```rust
 slint::include_modules!();
@@ -156,37 +151,37 @@ fn main() -> Result<(), slint::PlatformError> {
 }
 ```
 
-Пути в примерах Slint рассчитаны на файлы внутри `ui`. В другом каталоге скорректируйте импорты.
-Примеры с наследованием от `VerticalLayout` и `HorizontalLayout` — вложенные компоненты: импортируйте их и размещайте внутри своего `Window`. Для запуска отдельного окна используйте корневой компонент, наследующий `Window`, как в минимальном примере выше.
+Slint import paths in these examples assume the files are inside `ui`. Adjust the paths if you use a different directory.
+Examples that inherit `VerticalLayout` or `HorizontalLayout` are reusable child components. Import them into your `Window`. Use a root component that inherits `Window` to launch a standalone application, as shown above.
 
-## Кнопки
+## Buttons
 
-`SwagButton` — кнопка с текстом, иконкой или только иконкой.
+`SwagButton` supports text, an icon, or an icon on its own.
 
-| Свойство | Тип | По умолчанию | Назначение |
+| Property | Type | Default | Purpose |
 | --- | --- | --- | --- |
-| `text` | `string` | `""` | Надпись и доступное название |
-| `icon` | `image` | Пустое изображение | Иконка перед текстом |
-| `kind` | `ButtonKind` | `solid` | Оформление |
-| `enabled` | `bool` | `true` | Доступность действия |
-| `compact` | `bool` | `false` | Показать только иконку |
-| `has-focus` | `bool`, выход | — | Есть ли фокус |
-| `pressed` | `bool`, выход | — | Нажата мышью или клавиатурой |
+| `text` | `string` | `""` | Label and accessible name |
+| `icon` | `image` | Empty image | Icon before the label |
+| `kind` | `ButtonKind` | `solid` | Visual style |
+| `enabled` | `bool` | `true` | Whether the button can be activated |
+| `compact` | `bool` | `false` | Show only the icon |
+| `has-focus` | `bool`, output | — | Whether the button has focus |
+| `pressed` | `bool`, output | — | Whether it is pressed with a pointer or keyboard |
 
-Событие: `clicked()`.
+Event: `clicked()`.
 
-Метод: `focus-from-keyboard()` переводит фокус на кнопку и показывает клавиатурную обводку. Обычный `focus()` переводит фокус без неё.
+Use `focus-from-keyboard()` to focus the button with a visible keyboard focus ring. Use `focus()` to focus it without the ring.
 
-| `ButtonKind` | Оформление |
+| `ButtonKind` | Appearance |
 | --- | --- |
-| `solid` | Светлая заливка и тёмный текст |
-| `soft` | Светло-серая заливка |
-| `muted` | Приглушённая серая заливка |
-| `glass` | Полупрозрачный градиент, без размытия фона |
-| `success` | Зелёная заливка и градиентная обводка |
-| `danger` | Красная заливка и градиентная обводка |
-| `blue` | Синяя заливка `#2563eb` и градиентная обводка |
-| `ghost` | Прозрачный фон, подложка плавно появляется при наведении |
+| `solid` | Light fill with dark text |
+| `soft` | Light gray fill |
+| `muted` | Muted gray fill |
+| `glass` | Translucent gradient |
+| `success` | Green fill with a gradient border |
+| `danger` | Red fill with a gradient border |
+| `blue` | Blue `#2563eb` fill with a gradient border |
+| `ghost` | Transparent background with a smooth hover fill |
 
 ```slint
 import { SwagButton } from "swag.slint";
@@ -222,22 +217,22 @@ export component ButtonExamples inherits HorizontalLayout {
 }
 ```
 
-Обычная высота — 48 px. Иконка с текстом имеет размер 19 px, в `compact` — 22 px. `ghost` рассчитывает размер по содержимому с отступами 6 px. Для кнопки без видимого текста задавайте `text`, чтобы сохранить доступное название.
+The default height is 48 px. Icons are 19 px alongside text and 22 px in `compact` mode. `ghost` sizes itself to its content with 6 px padding. Set `text` on icon-only buttons to provide an accessible name.
 
-Enter и Space активируют кнопку. Клик мышью не показывает клавиатурную обводку.
+Enter and Space activate the button. Pointer clicks do not display the keyboard focus ring.
 
-## Табы
+## Tabs
 
-`SwagTabs` переключает выбранное значение. Содержимое вкладок размещает приложение.
+`SwagTabs` selects a value. Your application provides the content for each tab.
 
-| Свойство | Тип | По умолчанию |
+| Property | Type | Default |
 | --- | --- | --- |
 | `tabs` | `[string]` | `["Overview", "Activity", "Settings"]` |
-| `current-index` | `int`, чтение/запись | `0` |
+| `current-index` | `int`, read/write | `0` |
 | `enabled` | `bool` | `true` |
 | `animated` | `bool` | `true` |
 
-Событие: `selected(index: int)`. Индексы начинаются с нуля. Программное изменение `current-index` меняет выбор без события пользовательского нажатия.
+Event: `selected(index: int)`. Indices start at zero. Setting `current-index` programmatically changes the selection without emitting a user selection event.
 
 ```slint
 import { SwagTheme, SwagTabs } from "swag.slint";
@@ -257,51 +252,51 @@ export component TabExample inherits VerticalLayout {
 }
 ```
 
-Все табы имеют одинаковую ширину. Индикатор пересчитывает геометрию при изменении размеров. Стрелки влево и вправо переключают вкладки, Home и End переходят к крайним.
+Tabs have equal widths, and the indicator follows size changes. Left and Right switch tabs; Home and End select the first and last tab.
 
-## Обычный инпут
+## Text input
 
-`SwagInput` — базовое текстовое поле. Программно меняйте `text`, для пользовательских изменений используйте `edited`.
+`SwagInput` is the base text field. Set `text` to update it programmatically; handle `edited` for user input.
 
-| Свойство | Тип | По умолчанию | Назначение |
+| Property | Type | Default | Purpose |
 | --- | --- | --- | --- |
-| `label` | `string` | `""` | Подпись над полем |
-| `placeholder` | `string` | `""` | Текст пустого поля |
-| `text` | `string`, чтение/запись | `""` | Текущее содержимое |
-| `enabled` | `bool` | `true` | Доступность поля |
-| `read-only` | `bool` | `false` | Запрет редактирования |
-| `error` | `string` | `""` | Сообщение ошибки и красная рамка |
-| `icon` | `image` | Пустое изображение | Иконка слева |
-| `multiline` | `bool` | `false` | Многострочный режим |
-| `field-height` | `length` | 48 px, для multiline 144 px | Высота области ввода |
-| `horizontal-padding` | `length` | `17px` | Боковые отступы |
-| `text-alignment` | `TextHorizontalAlignment` | `left` | Горизонтальное выравнивание |
-| `suggestions` | `[string]` | `[]` | Подготовленные подсказки для поиска |
+| `label` | `string` | `""` | Label above the field |
+| `placeholder` | `string` | `""` | Text shown when empty |
+| `text` | `string`, read/write | `""` | Current content |
+| `enabled` | `bool` | `true` | Whether the field is enabled |
+| `read-only` | `bool` | `false` | Prevent editing |
+| `error` | `string` | `""` | Error message and red border |
+| `icon` | `image` | Empty image | Leading icon |
+| `multiline` | `bool` | `false` | Enable multiple lines |
+| `field-height` | `length` | 48 px, or 144 px for multiline | Input area height |
+| `horizontal-padding` | `length` | `17px` | Horizontal padding |
+| `text-alignment` | `TextHorizontalAlignment` | `left` | Horizontal text alignment |
+| `suggestions` | `[string]` | `[]` | Filtered search suggestions |
 
-Выходные свойства:
+Output properties:
 
-| Свойство | Тип | Значение |
+| Property | Type | Value |
 | --- | --- | --- |
-| `has-focus` | `bool` | Есть ли фокус |
-| `cursor-offset` | `int` | Позиция курсора в байтах UTF-8 |
-| `suggestion-index` | `int` | Выбранная подсказка, `-1` означает отсутствие выбора |
-| `show-suggestions` | `bool` | Можно ли показывать список |
-| `suggestions-x` | `length` | X поля в координатах окна |
-| `suggestions-y` | `length` | Y под полем с отступом 8 px |
-| `suggestions-width` | `length` | Ширина поля |
+| `has-focus` | `bool` | Whether the field has focus |
+| `cursor-offset` | `int` | Cursor position as a UTF-8 byte offset |
+| `suggestion-index` | `int` | Selected suggestion; `-1` means no selection |
+| `show-suggestions` | `bool` | Whether suggestions should be shown |
+| `suggestions-x` | `length` | Field X position in window coordinates |
+| `suggestions-y` | `length` | Position below the field with an 8 px gap |
+| `suggestions-width` | `length` | Field width |
 
-События и методы:
+Events and methods:
 
-| API | Назначение |
+| API | Purpose |
 | --- | --- |
-| `edited(text: string)` | Пользователь изменил текст |
-| `accepted(text: string)` | Enter в однострочном поле |
-| `key-pressed(event: KeyEvent) -> EventResult` | Дополнительная обработка клавиш; `accept` останавливает стандартную обработку |
-| `suggestion-selected(text: string)` | Выбрана подсказка |
-| `select-all()` | Выделить весь текст |
-| `set-selection(anchor: int, cursor: int)` | Задать выделение байтовыми смещениями UTF-8 |
-| `dismiss-suggestions()` | Закрыть подсказки |
-| `select-suggestion(index: int)` | Записать подсказку в поле и вызвать событие выбора |
+| `edited(text: string)` | User changed the text |
+| `accepted(text: string)` | Enter pressed in a single-line field |
+| `key-pressed(event: KeyEvent) -> EventResult` | Custom key handling; return `accept` to stop default handling |
+| `suggestion-selected(text: string)` | A suggestion was selected |
+| `select-all()` | Select all text |
+| `set-selection(anchor: int, cursor: int)` | Set the selection using UTF-8 byte offsets |
+| `dismiss-suggestions()` | Close suggestions |
+| `select-suggestion(index: int)` | Apply a suggestion and emit its selection event |
 
 ```slint
 import { SwagInput } from "swag.slint";
@@ -329,13 +324,13 @@ export component InputExamples inherits VerticalLayout {
 }
 ```
 
-`error` задаёт приложение. Обычный инпут сам не валидирует email или другие значения. При фокусе не добавляется яркая обводка; рамка ошибки сохраняется.
+Set `error` from your application's validation logic. The base input does not validate email addresses or other formats.
 
 ## Textarea
 
-`SwagTextArea` наследует `SwagInput` и включает `multiline: true`. Поддерживает перенос строк, внутреннюю прокрутку и прокрутку к курсору при наборе.
+`SwagTextArea` inherits `SwagInput` with `multiline: true`. It wraps text, scrolls internally, and keeps the cursor in view while typing.
 
-Используйте те же `label`, `text`, `placeholder`, `error`, `enabled` и `read-only`. Высоту меняйте через `field-height`. Основное событие — `edited(text: string)`; Enter добавляет новую строку.
+Use the same `label`, `text`, `placeholder`, `error`, `enabled`, and `read-only` properties. Set `field-height` to change its height. Handle `edited(text: string)` for changes; Enter inserts a line break.
 
 ```slint
 import { SwagTextArea } from "swag.slint";
@@ -351,20 +346,20 @@ export component TextareaExample inherits VerticalLayout {
 
 ## Dynamic search
 
-Поиск состоит из `SwagInput` и `SwagSearchPopup`. Приложение фильтрует данные и передаёт результат в `suggestions`. Обычный Search в каталоге и Dynamic search — отдельные примеры.
+Combine `SwagInput` with `SwagSearchPopup`. Filter your data and pass the results through `suggestions`.
 
-Свойства `SwagSearchPopup`:
+`SwagSearchPopup` properties:
 
-| Свойство | Тип | Назначение |
+| Property | Type | Purpose |
 | --- | --- | --- |
-| `open` | `bool` | Показать список |
-| `suggestions` | `[string]` | Все совпадения, без ограничения на пять элементов |
-| `current-index` | `int` | Выбранная строка, по умолчанию `-1` |
+| `open` | `bool` | Show the list |
+| `suggestions` | `[string]` | All matching results |
+| `current-index` | `int` | Selected row; defaults to `-1` |
 | `anchor-x` | `length` | `input.suggestions-x` |
 | `anchor-y` | `length` | `input.suggestions-y` |
 | `anchor-width` | `length` | `input.suggestions-width` |
 
-Событие: `selected(index: int)`. Передайте его в `input.select-suggestion(index)`.
+Event: `selected(index: int)`. Forward it to `input.select-suggestion(index)`.
 
 ```slint
 import { SwagTheme, SwagInput, SwagSearchPopup } from "swag.slint";
@@ -403,36 +398,36 @@ export component SearchExample inherits Window {
 }
 ```
 
-`SwagSearchPopup` размещается непосредственно в окне, после основного содержимого, вне `ScrollView` и layout. Он не меняет размеры сетки. Высота рассчитана максимум на пять строк; остальные прокручиваются внутри списка. При нехватке места снизу список открывается над полем.
+Place `SwagSearchPopup` directly inside the window, after the main content and outside `ScrollView` or other layouts. It overlays the page without moving the grid. Up to five rows are visible at once; additional results scroll within the list. If there is not enough space below the field, the list opens above it.
 
-Появление и скрытие анимированы. Стрелки вверх и вниз меняют выбранную строку и прокручивают её в видимую область, Enter выбирает, Escape закрывает список. Выбор обновляет `text` и вызывает `suggestion-selected`. Пустой запрос и потеря фокуса закрывают подсказки.
+The list fades and slides in and out. Up and Down change the selection and keep it visible, Enter selects, and Escape closes the list. Selecting a result updates `text` and emits `suggestion-selected`. Clearing the query or moving focus away closes suggestions.
 
-В Rust обработайте `on_query_changed`, затем вызовите `set_matches` с моделью строк. Готовый вариант фильтрации без учёта регистра смотрите в `search_suggestions()` и `main()` файла `src/main.rs`.
+In Rust, handle `on_query_changed` and pass a string model to `set_matches`. See `search_suggestions()` and `main()` in `src/main.rs` for a case-insensitive filtering example.
 
 ## Key-code-input
 
-`SwagKeyCodeInput` создаёт группу отдельных ячеек и собирает их содержимое.
+`SwagKeyCodeInput` creates separate input cells and collects their values.
 
-| Свойство | Тип | По умолчанию | Назначение |
+| Property | Type | Default | Purpose |
 | --- | --- | --- | --- |
-| `label` | `string` | `""` | Подпись группы |
-| `count` | `int` | `3` | Количество ячеек |
-| `mode` | `CodeInputMode` | `number` | Допустимые символы |
-| `enabled` | `bool` | `true` | Доступность группы |
-| `value` | `string`, выход | `""` | Значения ячеек подряд |
-| `cells` | `[string]`, выход | — | Отдельные значения с сохранением пустых ячеек |
-| `complete` | `bool`, выход | `false` | Все ячейки заполнены |
+| `label` | `string` | `""` | Group label |
+| `count` | `int` | `3` | Number of cells |
+| `mode` | `CodeInputMode` | `number` | Allowed characters |
+| `enabled` | `bool` | `true` | Whether the group is enabled |
+| `value` | `string`, output | `""` | Combined cell values |
+| `cells` | `[string]`, output | — | Individual values, including empty cells |
+| `complete` | `bool`, output | `false` | Whether every cell is filled |
 
-| Режим | Допустимые символы |
+| Mode | Allowed characters |
 | --- | --- |
-| `CodeInputMode.number` | Цифры 0–9 |
-| `CodeInputMode.text` | Буквы, включая кириллицу |
-| `CodeInputMode.key` | Любые печатные символы, включая пробелы |
+| `CodeInputMode.number` | Digits 0–9 |
+| `CodeInputMode.text` | Letters, including Cyrillic |
+| `CodeInputMode.key` | Any printable characters, including spaces |
 
-События:
+Events:
 
-- `edited(value: string)` — собранное значение изменилось.
-- `completed(value: string)` — значение изменилось и вся группа заполнена.
+- `edited(value: string)` — the combined value changed.
+- `completed(value: string)` — the value changed and every cell is filled.
 
 ```slint
 import { SwagKeyCodeInput, CodeInputMode } from "swag.slint";
@@ -453,32 +448,32 @@ export component CodeExample inherits VerticalLayout {
 }
 ```
 
-Подключите [InputLogic](#инициализация-inputlogic), иначе фильтрация и сбор данных не будут работать.
+[Set up InputLogic](#setting-up-inputlogic) to enable filtering and value collection.
 
-При вводе фокус переходит к следующей ячейке. Вставка распределяет подходящие символы начиная с текущей ячейки; избыток отбрасывается. Backspace в пустой ячейке удаляет значение предыдущей и возвращает фокус. Стрелки влево и вправо меняют ячейку.
+Typing advances to the next cell. Pasting distributes allowed characters from the current cell onward and discards overflow. Backspace in an empty cell clears the previous cell and moves focus back. Left and Right move between cells.
 
-Фиксированного лимита `count` нет; длинная группа прокручивается по горизонтали. Изменение режима фильтрует уже введённые значения, уменьшение `count` обрезает группу. При нулевом количестве `complete` остаётся `false`.
+There is no fixed limit on `count`; long groups scroll horizontally. Changing the mode filters existing values, and reducing `count` trims the group. With zero cells, `complete` remains `false`.
 
-`value` не сохраняет позиции пустых ячеек: `["1", "", "3"]` даёт `"13"`. Если позиции важны, читайте `cells` и `complete`. Одна ячейка хранит один Unicode-символ; составной emoji может занять несколько ячеек.
+`value` does not preserve empty cell positions: `["1", "", "3"]` produces `"13"`. Use `cells` and `complete` when positions matter. Each cell holds one Unicode code point; a combined emoji may span multiple cells.
 
-## Инпут с маской
+## Masked input
 
-`SwagMaskedInput` наследует `SwagInput` и разделяет исходное значение и форматированный текст.
+`SwagMaskedInput` inherits `SwagInput` and keeps raw digits separate from formatted text.
 
-| Свойство | Тип | По умолчанию | Назначение |
+| Property | Type | Default | Purpose |
 | --- | --- | --- | --- |
-| `mask` | `string` | `"XXX-XXX-XXX"` | `X` обозначает цифру |
-| `value` | `string`, чтение/запись | `""` | Исходные цифры без разделителей |
-| `text` | `string` | — | Форматированное отображение |
-| `complete` | `bool`, выход | `false` | Все `X` заполнены |
-| `placeholder` | `string` | Значение `mask` | Текст пустого поля |
+| `mask` | `string` | `"XXX-XXX-XXX"` | Each `X` is a digit position |
+| `value` | `string`, read/write | `""` | Raw digits without separators |
+| `text` | `string` | — | Formatted display value |
+| `complete` | `bool`, output | `false` | Whether every `X` is filled |
+| `placeholder` | `string` | The mask | Text shown when empty |
 
-Также доступны `label`, `enabled`, `read-only`, `error`, `icon` и размеры базового инпута.
+The base input's `label`, `enabled`, `read-only`, `error`, `icon`, and sizing properties are also available.
 
-| Событие | Назначение |
+| Event | Purpose |
 | --- | --- |
-| `value-edited(value: string)` | Пользователь изменил исходные цифры |
-| `completed(value: string)` | Значение изменилось и маска заполнена |
+| `value-edited(value: string)` | User changed the raw digits |
+| `completed(value: string)` | The value changed and the mask is complete |
 
 ```slint
 import { SwagMaskedInput } from "swag.slint";
@@ -497,28 +492,26 @@ export component MaskExample inherits VerticalLayout {
 }
 ```
 
-Подключите [InputLogic](#инициализация-inputlogic). Для программного заполнения и отправки данных используйте `value`, для обработки пользовательского ввода — `value-edited`. Не заменяйте обработчики `edited` и `key-pressed` в производном компоненте: они обслуживают маску.
+[Set up InputLogic](#setting-up-inputlogic). Use `value` for programmatic updates and submitted data, and `value-edited` for user changes. Do not replace the inherited `edited` or `key-pressed` handlers; the mask uses them.
 
-| Маска | Отображение | `value` |
+| Mask | Display | `value` |
 | --- | --- | --- |
 | `XXX-XXX-XXX` | `123-456-789` | `123456789` |
 | `XXX XXX XXX` | `123 456 789` | `123456789` |
 | `(XXX) XXX-XXXX` | `(123) 456-7890` | `1234567890` |
 
-Количество `X` задаёт максимальную длину. Неподходящие символы и лишние цифры отбрасываются. Разделители появляются по мере заполнения; Backspace и Delete позволяют редактировать цифры рядом с ними.
+The number of `X` characters sets the maximum length. Invalid characters and excess digits are discarded. Separators appear as the value fills in; Backspace and Delete work across separators.
 
-Используйте `X` и нечисловые разделители. Фиксированные цифры кода страны в маске сейчас не поддерживаются; храните такой префикс отдельно. `complete` проверяет заполнение позиций, а не существование телефонного номера. Пустая маска возвращает пустое значение и `complete: false`.
+Use `X` and nonnumeric separators. Fixed country-code digits in the mask are not supported; keep such prefixes separately. `complete` checks filled positions, not whether a phone number exists. An empty mask produces an empty value and `complete: false`.
 
-## Инициализация InputLogic
+## Setting up InputLogic
 
-Для кода и маски Slint отвечает за интерфейс, Rust — за фильтрацию и форматирование. Обработчики в `src/main.rs` уже подключены при запуске каталога.
+The gallery already initializes `InputLogic`. When using code or masked inputs in another application:
 
-При переносе в другое приложение:
-
-1. Экспортируйте типы из корневого `.slint`-файла, как в примерах выше.
-2. Перенесите `code_character_allowed()`, `edit_code()`, `edit_mask()` и `initialize_input_logic()` из `src/main.rs`.
-3. В сигнатуре `initialize_input_logic()` замените `AppWindow` на имя своего сгенерированного корневого компонента.
-4. Вызовите инициализацию после создания окна и до `run()`.
+1. Export the types from your root `.slint` file, as shown in the examples above.
+2. Copy `code_character_allowed()`, `edit_code()`, `edit_mask()`, and `initialize_input_logic()` from `src/main.rs`.
+3. Replace `AppWindow` in the `initialize_input_logic()` signature with your generated root component's name.
+4. Initialize the handlers after creating the window and before calling `run()`.
 
 ```rust
 let window = AppWindow::new()?;
@@ -526,29 +519,13 @@ initialize_input_logic(&window);
 window.run()
 ```
 
-Инициализация регистрирует `InputLogic.edit-code` и `InputLogic.edit-mask`, затем устанавливает `InputLogic.ready: true`. Не устанавливайте `ready` вручную до регистрации обработчиков.
+## Modals
 
-| Тип | Поля |
-| --- | --- |
-| `CodeEdit` | `cells: [string]`, `value: string`, `next-index: int`, `complete: bool` |
-| `MaskEdit` | `value: string`, `text: string`, `cursor: int`, `complete: bool` |
+`SwagModal` displays a dialog with a title, an optional message, and actions over a dimmed backdrop.
 
-Сигнатуры глобальных обработчиков:
-
-```text
-edit-code(cells, index, inserted, count, mode) -> CodeEdit
-edit-mask(mask, previous, candidate, cursor, deletion) -> MaskEdit
-```
-
-`index: -1` нормализует код без ввода. У маски `cursor` задаётся байтовым смещением UTF-8, `-1` означает конец текста; `deletion` равен `-1` для Backspace, `1` для Delete и `0` для обычного изменения.
-
-## Модальные окна
-
-`SwagModal` — затемнение окна и диалог с заголовком, необязательным сообщением и действиями.
-
-| Свойство | Тип | По умолчанию |
+| Property | Type | Default |
 | --- | --- | --- |
-| `open` | `bool`, чтение/запись | `false` |
+| `open` | `bool`, read/write | `false` |
 | `title` | `string` | `""` |
 | `message` | `string` | `""` |
 | `confirm-text` | `string` | `"Continue"` |
@@ -556,9 +533,9 @@ edit-mask(mask, previous, candidate, cursor, deletion) -> MaskEdit
 | `confirm-kind` | `ButtonKind` | `solid` |
 | `dismiss-on-backdrop` | `bool` | `true` |
 
-- `confirmed()` — пользователь подтвердил действие.
-- `closed()` — окно закрылось любым способом.
-- `close()` — программно закрыть окно.
+- `confirmed()` — the user confirmed the action.
+- `closed()` — the modal closed for any reason.
+- `close()` — close the modal programmatically.
 
 ```slint
 import { SwagTheme, SwagButton, SwagModal } from "swag.slint";
@@ -593,15 +570,15 @@ export component ModalExample inherits Window {
 }
 ```
 
-Размещайте модалку после основного содержимого окна, вне прокрутки и сетки. При одновременном использовании поиска разместите модалку после `SwagSearchPopup`, чтобы она находилась выше.
+Place the modal after the main window content, outside scrolling containers and layouts. If using search suggestions, place the modal after `SwagSearchPopup` so it appears above it.
 
-`cancel-text: ""` скрывает отмену. Крестик использует `ghost`: размер от иконки и отступов, фон только при наведении. Escape закрывает окно, Tab и Shift+Tab переключают его кнопки. `dismiss-on-backdrop: false` запрещает закрытие нажатием на затемнение, но сохраняет Escape и крестик.
+Set `cancel-text: ""` to hide Cancel. The close icon uses `ghost` styling. Escape closes the modal; Tab and Shift+Tab cycle through its buttons. Set `dismiss-on-backdrop: false` to prevent backdrop clicks from closing it; Escape and the close icon remain available.
 
-Для восстановления фокуса используйте `closed`, как в примере. Каталог только демонстрирует подтверждение: реальные сохранение и удаление выполняются обработчиками приложения.
+Use `closed` to restore focus to the opener, as shown above.
 
-## Иконки MynaUI
+## MynaUI icons
 
-В комплекте 160 SVG: 128 контурных и 32 залитых. Имена находятся в `ui/icons.slint`, сами файлы — в `assets/icons` и `assets/icons/solid`.
+The kit includes 160 SVG icons: 128 outline and 32 solid. Find their names in `ui/icons.slint` and the files in `assets/icons` and `assets/icons/solid`.
 
 ```slint
 import { SwagButton, SwagInput } from "swag.slint";
@@ -637,32 +614,32 @@ export component IconExamples inherits HorizontalLayout {
 }
 ```
 
-| API | Назначение |
+| API | Purpose |
 | --- | --- |
-| `MynaIcons.home` | Контурная иконка |
-| `MynaIcons.home-solid` | Залитый вариант |
-| `MynaIcons.arrow-right` | Имена с дефисами сохраняются |
-| `MynaIcons.all` | Модель `[MynaIcon]` всех включённых иконок |
-| `MynaIcon.name` | Имя иконки |
-| `MynaIcon.source` | Изображение для `Image.source` или свойства `icon` |
+| `MynaIcons.home` | Outline icon |
+| `MynaIcons.home-solid` | Solid variant |
+| `MynaIcons.arrow-right` | Hyphenated names are preserved |
+| `MynaIcons.all` | `[MynaIcon]` model containing all included icons |
+| `MynaIcon.name` | Icon name |
+| `MynaIcon.source` | Image for `Image.source` or an `icon` property |
 
-Для отдельного `Image` размер задаётся через `width` и `height`, цвет — через `colorize`. В кнопках и инпутах размер и цвет выбирает компонент.
+For a standalone `Image`, set `width`, `height`, and `colorize`. Buttons and inputs apply their own icon sizing and color.
 
-Внизу каталога есть поиск по имени. Выбор иконки показывает строку `icon: MynaIcons.<имя>;`. В Rust пример работы с `MynaIcons.all` и фильтрацией находится в `main()` и `filter_icons()`.
+Search icons by name at the bottom of the gallery. Select an icon to see `icon: MynaIcons.<name>;`. See `main()` and `filter_icons()` for a Rust example using `MynaIcons.all`.
 
-Чтобы добавить свою MynaUI-иконку:
+To add another MynaUI icon:
 
-1. Поместите SVG в `assets/icons`, залитый вариант — в `assets/icons/solid`.
-2. Добавьте свойство изображения в `MynaIcons` по образцу существующих.
-3. Добавьте `{ name, source }` в `MynaIcons.all`, чтобы иконка появилась в каталоге.
+1. Place the SVG in `assets/icons`, or in `assets/icons/solid` for a solid variant.
+2. Add an image property to `MynaIcons`, following the existing entries.
+3. Add `{ name, source }` to `MynaIcons.all` to include it in the gallery.
 
-Набор взят из [MynaUI Icons, commit db4c1b9](https://github.com/praveenjuge/mynaui-icons/tree/db4c1b94f9d76adb835bc1ca4626c94fa5d41ad7).
+Source: [MynaUI Icons, commit db4c1b9](https://github.com/praveenjuge/mynaui-icons/tree/db4c1b94f9d76adb835bc1ca4626c94fa5d41ad7).
 
-## Тема и размеры
+## Theme and sizing
 
-Токены находятся в `SwagTheme` файла `ui/swag.slint`.
+Edit `SwagTheme` in `ui/swag.slint` to customize the shared theme.
 
-| Токен | Значение |
+| Token | Value |
 | --- | --- |
 | `background` | `#050505` |
 | `surface` | `#141414` |
@@ -677,15 +654,13 @@ export component IconExamples inherits HorizontalLayout {
 | `font-size` | `15px` |
 | `motion` | `160ms` |
 
-Это выходные свойства глобального объекта: их читают компоненты. Для изменения общей темы редактируйте исходные токены; runtime-переключатель тем сейчас не реализован.
+Set `default-font-family: "Onest"` on your root window. Set a color such as `SwagTheme.foreground` for your application's text.
 
-Onest импортируется из локального TTF. В корневом окне задавайте `default-font-family: "Onest"`; для обычного текста приложения также задавайте цвет, например `SwagTheme.foreground`.
+Input fields use a 16 px radius, modals use 24 px, and standard buttons and tabs use half their height. Customize fields with `field-height`, `horizontal-padding`, and `text-alignment`.
 
-Радиус полей — 16 px, модалки — 24 px, обычные кнопки и табы имеют скругление по половине высоты. Для настройки конкретного инпута доступны `field-height`, `horizontal-padding` и `text-alignment`.
+## Connecting Slint and Rust
 
-## Связь Slint и Rust
-
-Для данных используйте свойства корневого компонента, для действий — callbacks. Двусторонняя привязка записывается через `<=>`.
+Use root component properties for data and callbacks for actions. Use `<=>` for two-way bindings.
 
 ```slint
 import { SwagTheme, SwagInput, SwagButton } from "swag.slint";
@@ -717,7 +692,7 @@ export component BridgeExample inherits Window {
 }
 ```
 
-Для такого корневого компонента Rust-код выглядит так:
+Rust for this root component:
 
 ```rust
 slint::include_modules!();
@@ -740,7 +715,7 @@ fn main() -> Result<(), slint::PlatformError> {
 | `[string]` | `slint::ModelRc<slint::SharedString>` |
 | `CodeInputMode.number` | `CodeInputMode::Number` |
 
-Модель строк для поиска:
+A string model for search results:
 
 ```rust
 let matches: Vec<slint::SharedString> = ["Save", "Search", "Settings"]
@@ -751,19 +726,18 @@ let model: slint::ModelRc<slint::SharedString> =
     std::rc::Rc::new(slint::VecModel::from(matches)).into();
 ```
 
-Передавайте `model` в сгенерированный setter своего свойства, например `set_matches(model)`. Для доступа к окну из сохраняемого callback используйте `as_weak()` и `upgrade()`, как в `src/main.rs`, чтобы не создавать цикл владения.
+Pass `model` to the generated setter, such as `set_matches(model)`. Use `as_weak()` and `upgrade()` to access the window from a stored callback, as shown in `src/main.rs`.
 
-## Прокрутка и слои
+## Scrolling and overlays
 
-В каталоге используется `ScrollView` со следующими правилами:
+To make your content scroll:
 
-- Основное содержимое находится в одном вертикальном layout.
-- `content-height` не меньше минимальной высоты содержимого.
-- Горизонтальная прокрутка страницы отключена.
-- Поисковые подсказки и модалки размещены отдельными детьми окна поверх каталога.
-- У textarea и списка подсказок своя внутренняя прокрутка; у длинной группы кода — горизонтальная.
+- Place the main content in one vertical layout inside `ScrollView`.
+- Set `content-height` to at least the content's minimum height.
+- Disable page-level horizontal scrolling when it is not needed.
+- Place search suggestions and modals directly in the window, outside the scrolling content.
 
-Пример контейнера:
+Example:
 
 ```slint
 import { ScrollView } from "std-widgets.slint";
@@ -795,7 +769,7 @@ export component ScrollExample inherits Window {
 }
 ```
 
-## Проверки
+## Checks
 
 ```sh
 cargo fmt --check
@@ -803,35 +777,10 @@ cargo check --locked
 cargo test --locked
 ```
 
-Unit-тесты проверяют фильтрацию поиска и иконок, режимы и вставку кода, пустые ячейки, форматирование маски, длину, удаление у разделителей и позицию курсора. Они не заменяют ручную проверку фокуса, анимации и размеров в окне.
+## Resources and licenses
 
-Если сборка сообщает, что не может заменить `swag-ui.exe`, закройте запущенный экземпляр перед повторной сборкой.
-
-## Загрузка в свой Git-репозиторий
-
-`target/` исключён через `.gitignore`. `Cargo.lock`, исходники, шрифт, SVG и лицензии ресурсов должны оставаться в репозитории.
-
-После локального коммита создайте пустой удалённый репозиторий и укажите его URL:
-
-```sh
-git remote add origin https://github.com/YOUR-USER/YOUR-REPOSITORY.git
-git push -u origin main
-```
-
-Для следующих изменений:
-
-```sh
-git add .
-git commit -m "Update SwagUI"
-git push
-```
-
-## Ресурсы и лицензии
-
-| Ресурс | Лицензия / источник |
+| Resource | License / source |
 | --- | --- |
-| Onest | SIL Open Font License 1.1, текст в `assets/fonts/OFL.txt` |
-| MynaUI Icons | MIT, текст в `assets/icons/LICENSE` |
-| Slint | [Лицензирование Slint](https://slint.dev/license) |
-
-Отдельная лицензия на исходный код SwagUI пока не задана. Лицензии шрифта и иконок не задают лицензию остальных файлов проекта.
+| Onest | SIL Open Font License 1.1, see `assets/fonts/OFL.txt` |
+| MynaUI Icons | MIT, see `assets/icons/LICENSE` |
+| Slint | [Slint licensing](https://slint.dev/license) |
