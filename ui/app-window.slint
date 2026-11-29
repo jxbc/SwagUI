@@ -1,8 +1,8 @@
 import { ScrollView } from "std-widgets.slint";
-import { SwagTheme, SwagButton, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSearchPopup, SwagModal, SwagAlert, ButtonKind, ButtonSize, InputLogic } from "swag.slint";
+import { SwagTheme, SwagButton, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, InputLogic } from "swag.slint";
 import { MynaIcons, MynaIcon } from "icons.slint";
 
-export { InputLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
+export { InputLogic, CodeLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
 export { MynaIcons, MynaIcon } from "icons.slint";
 
 component Caption inherits Text {
@@ -35,12 +35,26 @@ export component AppWindow inherits Window {
     private property <string> last-action;
     private property <bool> liked: false;
     private property <bool> info-alert-visible: true;
+    private property <bool> simulated-alert-visible: false;
+    private property <int> simulated-alert-index: -1;
+    private property <float> alert-reveal: root.simulated-alert-visible ? 1 : 0;
     private property <length> column-width: (root.width - 120px) / 3;
     private property <int> modal-example: 0;
     private property <bool> small-modal: false;
     private property <image> empty-icon;
     private property <int> icon-columns: max(1, floor((root.width - 80px) / 120px));
     private property <MynaIcon> selected-icon: { name: "home", source: MynaIcons.home };
+
+    animate alert-reveal { duration: SwagTheme.motion; easing: ease-out; }
+
+    alert-timeout := Timer {
+        interval: 4s;
+        running: false;
+        triggered => {
+            self.stop();
+            root.simulated-alert-visible = false;
+        }
+    }
 
     ScrollView {
         horizontal-scrollbar-policy: always-off;
@@ -482,14 +496,32 @@ export component AppWindow inherits Window {
 
                 HorizontalLayout {
                     alignment: space-between;
-                    SectionTitle { text: "Alerts"; }
-                    if !root.info-alert-visible: SwagButton {
-                        text: "Restore";
-                        icon: MynaIcons.refresh;
-                        size: small;
-                        kind: ghost;
-                        enabled: root.controls-enabled;
-                        clicked => { root.info-alert-visible = true; }
+                    SectionTitle { text: "Alerts"; vertical-alignment: center; }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 12px;
+
+                        if !root.info-alert-visible: SwagButton {
+                            text: "Restore";
+                            icon: MynaIcons.refresh;
+                            size: small;
+                            kind: ghost;
+                            enabled: root.controls-enabled;
+                            clicked => { root.info-alert-visible = true; }
+                        }
+                        SwagButton {
+                            text: "Simulate alert";
+                            icon: MynaIcons.bell;
+                            size: small;
+                            kind: muted;
+                            enabled: root.controls-enabled;
+                            clicked => {
+                                alert-timeout.stop();
+                                root.simulated-alert-index = Math.mod(root.simulated-alert-index + 1, 5);
+                                root.simulated-alert-visible = true;
+                                alert-timeout.start();
+                            }
+                        }
                     }
                 }
 
@@ -517,6 +549,29 @@ export component AppWindow inherits Window {
                     title: "Upload failed";
                     message: "Check your connection and try again.";
                     kind: danger;
+                }
+            }
+
+            Rectangle { height: 1px; background: #222020; }
+
+            VerticalLayout {
+                spacing: 16px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    SectionTitle { text: "Code"; vertical-alignment: center; }
+                    code-language := SwagTabs {
+                        tabs: ["Rust", "Slint", "JSON"];
+                        width: 270px;
+                        enabled: root.controls-enabled;
+                    }
+                }
+
+                SwagCode {
+                    title: code-language.current-index == 0 ? "main.rs" : code-language.current-index == 1 ? "app.slint" : "config.json";
+                    language: code-language.current-index == 0 ? "rust" : code-language.current-index == 1 ? "slint" : "json";
+                    code: code-language.current-index == 0 ? "fn main() -> Result<(), slint::PlatformError> {\n    let window = AppWindow::new()?;\n    window.on_save(|| {\n        println!(\"Changes saved\");\n    });\n    window.run()\n}" : code-language.current-index == 1 ? "import { SwagButton } from \"swag.slint\";\n\nexport component AppWindow inherits Window {\n    width: 480px;\n    height: 320px;\n\n    SwagButton {\n        text: \"Save changes\";\n        kind: success;\n    }\n}" : "{\n    \"name\": \"SwagUI\",\n    \"theme\": \"dark\",\n    \"version\": 2,\n    \"autosave\": true,\n    \"components\": [\"Buttons\", \"Alerts\", \"Code\"]\n}";
+                    copied => { root.last-action = "Code copied"; }
                 }
             }
 
@@ -579,7 +634,7 @@ export component AppWindow inherits Window {
                         width: parent.width / root.icon-columns;
                         height: 84px;
                         border-radius: 12px;
-                        background: icon-touch.has-hover || root.selected-icon.name == item.name ? SwagTheme.surface : transparent;
+                        background: icon-touch.pressed ? #353030 : icon-touch.has-hover ? SwagTheme.raised : root.selected-icon.name == item.name ? SwagTheme.surface : transparent;
                         accessible-role: button;
                         accessible-label: item.name;
                         accessible-action-default => { root.selected-icon = item; }
@@ -601,7 +656,8 @@ export component AppWindow inherits Window {
                             width: parent.width - 8px;
                             height: 20px;
                             text: item.name;
-                            color: SwagTheme.secondary;
+                            color: icon-touch.has-hover ? SwagTheme.foreground : SwagTheme.secondary;
+                            animate color { duration: SwagTheme.motion; }
                             font-size: 11px;
                             horizontal-alignment: center;
                             overflow: elide;
@@ -625,6 +681,23 @@ export component AppWindow inherits Window {
         anchor-y: dynamic-search.suggestions-y;
         anchor-width: dynamic-search.suggestions-width;
         selected(index) => { dynamic-search.select-suggestion(index); }
+    }
+
+    SwagAlert {
+        x: root.width - self.width - 24px;
+        y: 24px - (1 - root.alert-reveal) * 8px;
+        width: min(380px, root.width - 48px);
+        visible: root.simulated-alert-visible || root.alert-reveal > 0;
+        opacity: root.alert-reveal;
+        z: 1;
+        title: root.simulated-alert-index == 0 ? "New activity" : root.simulated-alert-index == 1 ? "Update available" : root.simulated-alert-index == 2 ? "Changes saved" : root.simulated-alert-index == 3 ? "Storage almost full" : "Upload failed";
+        message: root.simulated-alert-index == 0 ? "You have a new project invitation." : root.simulated-alert-index == 1 ? "Version 2.0 is ready to install." : root.simulated-alert-index == 2 ? "Your project is up to date." : root.simulated-alert-index == 3 ? "Free up space before uploading more files." : "Check your connection and try again.";
+        kind: root.simulated-alert-index == 0 ? neutral : root.simulated-alert-index == 1 ? info : root.simulated-alert-index == 2 ? success : root.simulated-alert-index == 3 ? warning : danger;
+        dismissible: true;
+        dismissed => {
+            alert-timeout.stop();
+            root.simulated-alert-visible = false;
+        }
     }
 
     modal := SwagModal {

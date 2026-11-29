@@ -7,6 +7,9 @@ export global SwagTheme {
     out property <color> surface: #141414;
     out property <color> raised: #292727;
     out property <color> border: #343232;
+    out property <color> hover: #ffffff16;
+    out property <color> input-hover-border: #5c5555;
+    out property <color> input-focus-border: #817979;
     out property <color> foreground: #f7f7f7;
     out property <color> secondary: #a6a3a3;
     out property <color> placeholder: #858181;
@@ -43,6 +46,11 @@ export global InputLogic {
     in-out property <bool> ready: false;
     callback edit-code([string], int, string, int, CodeInputMode) -> CodeEdit;
     callback edit-mask(string, string, string, int, int) -> MaskEdit;
+}
+
+export global CodeLogic {
+    in-out property <bool> ready: false;
+    pure callback highlight(string, string) -> styled-text;
 }
 
 export component SwagButton inherits Rectangle {
@@ -91,8 +99,8 @@ export component SwagButton inherits Rectangle {
 
     Rectangle {
         border-radius: root.border-radius;
-        background: root.kind == ButtonKind.ghost ? transparent : root.pressed ? (root.kind == ButtonKind.solid ? #00000020 : #ffffff18) : touch.has-hover && root.enabled ? (root.kind == ButtonKind.solid ? #0000000d : #ffffff0c) : transparent;
-        animate background { duration: 100ms; }
+        background: root.kind == ButtonKind.ghost ? transparent : root.pressed ? (root.kind == ButtonKind.solid ? #00000028 : #ffffff26) : touch.has-hover && root.enabled ? (root.kind == ButtonKind.solid ? #00000016 : SwagTheme.hover) : transparent;
+        animate background { duration: SwagTheme.motion; }
     }
 
     content := HorizontalLayout {
@@ -244,6 +252,114 @@ export component SwagAlert inherits Rectangle {
                 size: small;
                 kind: ghost;
                 clicked => { root.dismissed(); }
+            }
+        }
+    }
+}
+
+export component SwagCode inherits Rectangle {
+    in property <string> code;
+    in property <string> language: "text";
+    in property <string> title;
+    in property <length> viewport-height: 220px;
+    in property <bool> show-copy: true;
+    private property <bool> recently-copied: false;
+    callback copied;
+
+    public function copy() {
+        code-text.select-all();
+        code-text.copy();
+        code-text.clear-selection();
+        root.recently-copied = true;
+        copy-reset.stop();
+        copy-reset.start();
+        root.copied();
+    }
+
+    changed code => {
+        code-scroll.content-x = 0px;
+        code-scroll.content-y = 0px;
+        root.recently-copied = false;
+        copy-reset.stop();
+    }
+
+    copy-reset := Timer {
+        interval: 2s;
+        running: false;
+        triggered => {
+            self.stop();
+            root.recently-copied = false;
+        }
+    }
+
+    height: header.preferred-height + 1px + root.viewport-height;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: SwagTheme.border;
+    background: SwagTheme.surface;
+    clip: true;
+
+    code-measure := Text {
+        visible: false;
+        text: root.code;
+        font-family: "Consolas";
+        font-size: 14px;
+        wrap: no-wrap;
+        accessible-role: none;
+        width: self.preferred-width;
+        height: self.preferred-height;
+    }
+
+    VerticalLayout {
+        spacing: 0px;
+
+        header := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 12px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 12px;
+
+            Text {
+                text: root.title != "" ? root.title : root.language;
+                color: SwagTheme.secondary;
+                font-family: "Onest";
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            if root.show-copy: SwagButton {
+                text: root.recently-copied ? "Copied" : "Copy code";
+                icon: root.recently-copied ? MynaIcons.check : MynaIcons.copy;
+                compact: true;
+                size: small;
+                kind: ghost;
+                clicked => { root.copy(); }
+            }
+        }
+
+        Rectangle { height: 1px; background: SwagTheme.border; }
+
+        code-scroll := ScrollView {
+            height: root.viewport-height;
+            horizontal-scrollbar-policy: as-needed;
+            vertical-scrollbar-policy: as-needed;
+            content-width: max(self.visible-width, code-measure.preferred-width + 32px);
+            content-height: max(self.visible-height, code-text.preferred-height + 32px);
+
+            code-text := StyledText {
+                x: 16px;
+                y: 16px;
+                width: code-scroll.content-width - 32px;
+                height: self.preferred-height;
+                text: CodeLogic.ready ? CodeLogic.highlight(root.code, root.language) : @markdown("\{root.code}");
+                default-font-family: "Consolas";
+                default-font-size: 14px;
+                default-color: SwagTheme.foreground;
+                selectable: true;
+                selection-background-color: #494363;
+                selection-foreground-color: #ffffff;
             }
         }
     }
@@ -466,13 +582,15 @@ export component SwagTabs inherits Rectangle {
 
         Rectangle {
             border-radius: self.height / 2;
-            background: touch.has-hover && root.enabled && !parent.is-current && abs(root.indicator-index - root.active-index) < 0.001 ? #ffffff09 : transparent;
+            background: root.enabled && abs(root.indicator-index - root.active-index) < 0.001 ? (touch.pressed ? #ffffff26 : touch.has-hover ? (parent.is-current ? #ffffff0c : SwagTheme.hover) : transparent) : transparent;
             border-width: parent.has-focus && root.keyboard-navigation ? 1px : 0px;
             border-color: SwagTheme.focus;
+            animate background { duration: SwagTheme.motion; }
 
             Text {
                 text: label;
-                color: !root.enabled ? #777373 : root.active-index == index ? SwagTheme.foreground : #bbb6b6;
+                color: !root.enabled ? #777373 : root.active-index == index || touch.has-hover ? SwagTheme.foreground : #bbb6b6;
+                animate color { duration: SwagTheme.motion; }
                 font-family: "Onest";
                 font-size: 14px;
                 font-weight: root.active-index == index ? 500 : 400;
@@ -560,119 +678,119 @@ export component SwagInput inherits VerticalLayout {
     field := Rectangle {
         height: root.field-height;
         border-radius: 16px;
-        background: root.enabled ? SwagTheme.surface : #101010;
+        background: !root.enabled ? #101010 : touch.has-hover ? #191717 : SwagTheme.surface;
         border-width: 1px;
-        border-color: root.error != "" ? SwagTheme.danger : touch.has-hover && root.enabled ? #615959 : SwagTheme.border;
-        animate border-color { duration: SwagTheme.motion; }
+        border-color: root.error != "" ? SwagTheme.danger : !root.enabled ? SwagTheme.border : root.has-focus ? SwagTheme.input-focus-border : touch.has-hover ? SwagTheme.input-hover-border : SwagTheme.border;
+        animate background, border-color { duration: SwagTheme.motion; }
 
         touch := TouchArea {
             enabled: root.enabled;
             mouse-cursor: MouseCursor.text;
             clicked => { input.focus(); }
-        }
 
-        HorizontalLayout {
-            padding-left: root.horizontal-padding;
-            padding-right: root.horizontal-padding;
-            padding-top: root.multiline ? 14px : 0px;
-            padding-bottom: root.multiline ? 14px : 0px;
-            spacing: 10px;
+            HorizontalLayout {
+                padding-left: root.horizontal-padding;
+                padding-right: root.horizontal-padding;
+                padding-top: root.multiline ? 14px : 0px;
+                padding-bottom: root.multiline ? 14px : 0px;
+                spacing: 10px;
 
-            if root.icon.width > 0: Rectangle {
-                width: 19px;
-                Image {
-                    source: root.icon;
-                    y: (parent.height - self.height) / 2;
+                if root.icon.width > 0: Rectangle {
                     width: 19px;
-                    height: 19px;
-                    colorize: SwagTheme.secondary;
-                    accessible-role: none;
-                }
-            }
-
-            Rectangle {
-                min-width: 0px;
-                horizontal-stretch: 1;
-                clip: true;
-
-                Text {
-                    x: 0px;
-                    width: 100%;
-                    height: 100%;
-                    visible: input.text == "" && input.preedit-text == "";
-                    text: root.placeholder;
-                    color: SwagTheme.placeholder;
-                    font-family: "Onest";
-                    font-size: SwagTheme.font-size;
-                    horizontal-alignment: root.text-alignment;
-                    vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
-                    wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
-                    accessible-role: none;
+                    Image {
+                        source: root.icon;
+                        y: (parent.height - self.height) / 2;
+                        width: 19px;
+                        height: 19px;
+                        colorize: SwagTheme.secondary;
+                        accessible-role: none;
+                    }
                 }
 
-                input-scroll := ScrollView {
-                    width: 100%;
-                    height: 100%;
-                    enabled: root.enabled;
-                    horizontal-scrollbar-policy: always-off;
-                    vertical-scrollbar-policy: root.multiline ? ScrollBarPolicy.as-needed : ScrollBarPolicy.always-off;
-                    content-width: self.visible-width;
-                    content-height: root.multiline ? max(self.visible-height, input.preferred-height) : self.visible-height;
+                Rectangle {
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    clip: true;
 
-                    input := TextInput {
+                    Text {
                         x: 0px;
-                        width: input-scroll.visible-width;
-                        height: root.multiline ? max(input-scroll.visible-height, self.preferred-height) : input-scroll.visible-height;
-                        enabled: root.enabled;
-                        read-only: root.read-only;
-                        single-line: !root.multiline;
-                        wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
-                        color: root.enabled ? SwagTheme.foreground : #777373;
+                        width: 100%;
+                        height: 100%;
+                        visible: input.text == "" && input.preedit-text == "";
+                        text: root.placeholder;
+                        color: SwagTheme.placeholder;
                         font-family: "Onest";
                         font-size: SwagTheme.font-size;
                         horizontal-alignment: root.text-alignment;
                         vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
-                        page-height: input-scroll.visible-height;
-                        selection-background-color: #625959;
-                        selection-foreground-color: #ffffff;
-                        accessible-label: root.label;
-                        accessible-placeholder-text: root.placeholder;
-                        accessible-description: root.error;
-                        cursor-position-changed(position) => {
-                            if root.multiline {
-                                let maximum-scroll = max(0px, input-scroll.content-height - input-scroll.visible-height);
-                                let cursor-bottom = position.y + SwagTheme.font-size * 1.5;
-                                if position.y + input-scroll.content-y < 0px {
-                                    input-scroll.content-y = -min(maximum-scroll, position.y);
-                                } else if cursor-bottom + input-scroll.content-y > input-scroll.visible-height {
-                                    input-scroll.content-y = -min(maximum-scroll, cursor-bottom - input-scroll.visible-height);
+                        wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
+                        accessible-role: none;
+                    }
+
+                    input-scroll := ScrollView {
+                        width: 100%;
+                        height: 100%;
+                        enabled: root.enabled;
+                        horizontal-scrollbar-policy: always-off;
+                        vertical-scrollbar-policy: root.multiline ? ScrollBarPolicy.as-needed : ScrollBarPolicy.always-off;
+                        content-width: self.visible-width;
+                        content-height: root.multiline ? max(self.visible-height, input.preferred-height) : self.visible-height;
+
+                        input := TextInput {
+                            x: 0px;
+                            width: input-scroll.visible-width;
+                            height: root.multiline ? max(input-scroll.visible-height, self.preferred-height) : input-scroll.visible-height;
+                            enabled: root.enabled;
+                            read-only: root.read-only;
+                            single-line: !root.multiline;
+                            wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
+                            color: root.enabled ? SwagTheme.foreground : #777373;
+                            font-family: "Onest";
+                            font-size: SwagTheme.font-size;
+                            horizontal-alignment: root.text-alignment;
+                            vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
+                            page-height: input-scroll.visible-height;
+                            selection-background-color: #625959;
+                            selection-foreground-color: #ffffff;
+                            accessible-label: root.label;
+                            accessible-placeholder-text: root.placeholder;
+                            accessible-description: root.error;
+                            cursor-position-changed(position) => {
+                                if root.multiline {
+                                    let maximum-scroll = max(0px, input-scroll.content-height - input-scroll.visible-height);
+                                    let cursor-bottom = position.y + SwagTheme.font-size * 1.5;
+                                    if position.y + input-scroll.content-y < 0px {
+                                        input-scroll.content-y = -min(maximum-scroll, position.y);
+                                    } else if cursor-bottom + input-scroll.content-y > input-scroll.visible-height {
+                                        input-scroll.content-y = -min(maximum-scroll, cursor-bottom - input-scroll.visible-height);
+                                    }
                                 }
                             }
-                        }
-                        key-pressed(event) => {
-                            if root.key-pressed(event) == EventResult.accept { return accept; }
-                            if event.text == Key.Escape && root.suggestions-open {
-                                root.suggestions-open = false;
-                                return accept;
-                            }
-                            if root.show-suggestions {
-                                if event.text == Key.DownArrow || event.text == Key.UpArrow {
-                                    root.suggestion-index = root.suggestion-index < 0 ? (event.text == Key.DownArrow ? 0 : root.suggestions.length - 1) : Math.mod(root.suggestion-index + (event.text == Key.DownArrow ? 1 : root.suggestions.length - 1), root.suggestions.length);
+                            key-pressed(event) => {
+                                if root.key-pressed(event) == EventResult.accept { return accept; }
+                                if event.text == Key.Escape && root.suggestions-open {
+                                    root.suggestions-open = false;
                                     return accept;
                                 }
-                                if event.text == Key.Return && root.suggestion-index >= 0 {
-                                    root.select-suggestion(root.suggestion-index);
-                                    return accept;
+                                if root.show-suggestions {
+                                    if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                                        root.suggestion-index = root.suggestion-index < 0 ? (event.text == Key.DownArrow ? 0 : root.suggestions.length - 1) : Math.mod(root.suggestion-index + (event.text == Key.DownArrow ? 1 : root.suggestions.length - 1), root.suggestions.length);
+                                        return accept;
+                                    }
+                                    if event.text == Key.Return && root.suggestion-index >= 0 {
+                                        root.select-suggestion(root.suggestion-index);
+                                        return accept;
+                                    }
                                 }
+                                return reject;
                             }
-                            return reject;
+                            edited => {
+                                root.suggestion-index = -1;
+                                root.suggestions-open = !root.multiline;
+                                root.edited(self.text);
+                            }
+                            accepted => { root.accepted(self.text); }
                         }
-                        edited => {
-                            root.suggestion-index = -1;
-                            root.suggestions-open = !root.multiline;
-                            root.edited(self.text);
-                        }
-                        accepted => { root.accepted(self.text); }
                     }
                 }
             }
@@ -903,7 +1021,8 @@ export component SwagSearchPopup inherits Rectangle {
                 width: suggestion-scroll.visible-width;
                 height: 36px;
                 border-radius: 8px;
-                background: suggestion-touch.has-hover || root.current-index == index ? SwagTheme.raised : transparent;
+                background: !root.open ? transparent : suggestion-touch.pressed ? #423b3b : suggestion-touch.has-hover ? #343030 : root.current-index == index ? SwagTheme.raised : transparent;
+                animate background { duration: SwagTheme.motion; }
                 accessible-role: list-item;
                 accessible-label: suggestion;
                 accessible-item-selectable: true;

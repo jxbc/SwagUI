@@ -4,8 +4,37 @@ A Slint and Rust UI kit with a dark theme, the Onest typeface, 160 MynaUI icons,
 
 ![SwagUI component gallery](docs/screenshots/swag-ui.png)
 
+## Easy to use
+
+Import your components, set their properties, and connect an action.
+
+```slint
+import { SwagButton, SwagInput } from "swag.slint";
+import { MynaIcons } from "icons.slint";
+
+export component ProjectForm inherits VerticalLayout {
+    callback submitted(string);
+    spacing: 16px;
+
+    name := SwagInput {
+        label: "Project name";
+        placeholder: "Untitled";
+    }
+
+    SwagButton {
+        text: "Create project";
+        icon: MynaIcons.plus;
+        kind: blue;
+        clicked => { root.submitted(name.text); }
+    }
+}
+```
+
+[Get started](#using-swagui-in-your-project)
+
 ## Contents
 
+- [Easy to use](#easy-to-use)
 - [Running and building](#running-and-building)
 - [Project structure](#project-structure)
 - [Using SwagUI in your project](#using-swagui-in-your-project)
@@ -19,6 +48,7 @@ A Slint and Rust UI kit with a dark theme, the Onest typeface, 160 MynaUI icons,
 - [Setting up InputLogic](#setting-up-inputlogic)
 - [Modals](#modals)
 - [Alerts](#alerts)
+- [Code](#code)
 - [MynaUI icons](#mynaui-icons)
 - [Theme and sizing](#theme-and-sizing)
 - [Connecting Slint and Rust](#connecting-slint-and-rust)
@@ -622,6 +652,53 @@ export component AlertExamples inherits VerticalLayout {
 }
 ```
 
+## Code
+
+`SwagCode` displays selectable code with horizontal and vertical scrolling and a copy button.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `code` | `string` | `""` |
+| `language` | `string` | `"text"` |
+| `title` | `string` | `""`, uses `language` |
+| `viewport-height` | `length` | `220px` |
+| `show-copy` | `bool` | `true` |
+
+Use `copy()` to copy the entire snippet. `copied()` fires after copying.
+
+```slint
+import { SwagTheme, SwagCode } from "swag.slint";
+export { CodeLogic } from "swag.slint";
+
+export component CodeExample inherits Window {
+    preferred-width: 640px;
+    preferred-height: 360px;
+    background: SwagTheme.background;
+
+    VerticalLayout {
+        padding: 24px;
+        alignment: start;
+
+        SwagCode {
+            title: "main.rs";
+            language: "rust";
+            viewport-height: 200px;
+            code: "fn main() {\n    println!(\"Hello, SwagUI!\");\n}";
+        }
+    }
+}
+```
+
+For syntax highlighting, copy `code_tokens()`, `highlight_code()`, and `initialize_code_logic()` from `src/main.rs`. Replace `AppWindow` in the initializer with your root component name, then initialize it before `run()`:
+
+```rust
+let window = CodeExample::new()?;
+initialize_code_logic(&window);
+window.run()
+```
+
+Supported languages: `rust` (or `rs`), `slint`, and `json`. Other values display plain code. Without initialization, code remains selectable and copyable without highlighting.
+
 ## MynaUI icons
 
 The kit includes 160 SVG icons: 128 outline and 32 solid. Find their names in `ui/icons.slint` and the files in `assets/icons` and `assets/icons/solid`.
@@ -691,6 +768,9 @@ Edit `SwagTheme` in `ui/swag.slint` to customize the shared theme.
 | `surface` | `#141414` |
 | `raised` | `#292727` |
 | `border` | `#343232` |
+| `hover` | `#ffffff16` |
+| `input-hover-border` | `#5c5555` |
+| `input-focus-border` | `#817979` |
 | `foreground` | `#f7f7f7` |
 | `secondary` | `#a6a3a3` |
 | `placeholder` | `#858181` |

@@ -152,6 +152,160 @@ fn initialize_input_logic(window: &AppWindow) {
     logic.set_ready(true);
 }
 
+fn code_tokens(code: &str, language: &str) -> Vec<(String, &'static str)> {
+    let language = language.trim().to_ascii_lowercase();
+    let keywords: &[&str] = match language.as_str() {
+        "rust" | "rs" => &[
+            "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
+            "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
+            "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super",
+            "trait", "true", "type", "unsafe", "use", "where", "while",
+        ],
+        "slint" => &[
+            "animate",
+            "as",
+            "callback",
+            "changed",
+            "component",
+            "export",
+            "false",
+            "for",
+            "function",
+            "global",
+            "if",
+            "import",
+            "in",
+            "in-out",
+            "inherits",
+            "out",
+            "private",
+            "property",
+            "public",
+            "return",
+            "root",
+            "self",
+            "states",
+            "true",
+        ],
+        "json" => &["true", "false", "null"],
+        _ => return vec![(code.into(), "")],
+    };
+    let chars: Vec<char> = code.chars().collect();
+    let mut tokens: Vec<(String, &'static str)> = Vec::new();
+    let mut index = 0;
+    while index < chars.len() {
+        let start = index;
+        let character = chars[index];
+        index += 1;
+        let mut color = "";
+        if language != "json" && character == '/' && chars.get(index) == Some(&'/') {
+            while index < chars.len() && chars[index] != '\n' {
+                index += 1;
+            }
+            color = "#858181";
+        } else if language != "json" && character == '/' && chars.get(index) == Some(&'*') {
+            index += 1;
+            let mut depth = 1;
+            while index < chars.len() && depth > 0 {
+                if chars[index] == '/' && chars.get(index + 1) == Some(&'*') {
+                    depth += 1;
+                    index += 2;
+                } else if chars[index] == '*' && chars.get(index + 1) == Some(&'/') {
+                    depth -= 1;
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+            }
+            color = "#858181";
+        } else if character == '"' {
+            while index < chars.len() {
+                let next = chars[index];
+                index += 1;
+                if next == '\\' {
+                    index = (index + 1).min(chars.len());
+                } else if next == '"' {
+                    break;
+                }
+            }
+            color = "#b4d995";
+        } else if character.is_ascii_digit() {
+            while index < chars.len()
+                && (chars[index].is_ascii_alphanumeric() || matches!(chars[index], '_' | '.'))
+            {
+                index += 1;
+            }
+            color = "#e7bb70";
+        } else if character.is_alphabetic() || character == '_' {
+            while index < chars.len()
+                && (chars[index].is_alphanumeric()
+                    || chars[index] == '_'
+                    || (language == "slint" && chars[index] == '-'))
+            {
+                index += 1;
+            }
+            let word: String = chars[start..index].iter().collect();
+            if keywords.contains(&word.as_str()) {
+                color = "#c6a0f6";
+            } else if language != "json" {
+                let next = chars[index..]
+                    .iter()
+                    .find(|character| !character.is_whitespace());
+                if matches!(next, Some('(' | '!')) {
+                    color = "#8cb7ff";
+                } else if character.is_uppercase() {
+                    color = "#7bcac4";
+                }
+            }
+        }
+        if let Some((text, previous_color)) = tokens.last_mut()
+            && *previous_color == color
+        {
+            text.extend(chars[start..index].iter().copied());
+        } else {
+            tokens.push((chars[start..index].iter().collect(), color));
+        }
+    }
+    tokens
+}
+
+fn highlight_code(code: &str, language: &str) -> slint::StyledText {
+    use std::fmt::Write;
+
+    if code.is_empty()
+        || !["rust", "rs", "slint", "json"]
+            .iter()
+            .any(|supported| language.trim().eq_ignore_ascii_case(supported))
+    {
+        return slint::StyledText::from_plain_text(code);
+    }
+
+    let mut markup = String::new();
+    for (text, color) in code_tokens(code, language) {
+        if !color.is_empty() {
+            let _ = write!(markup, "<font color=\"{color}\">");
+        }
+        for character in text.chars() {
+            if character.is_ascii_punctuation() || character.is_whitespace() {
+                let _ = write!(markup, "&#{};", character as u32);
+            } else {
+                markup.push(character);
+            }
+        }
+        if !color.is_empty() {
+            markup.push_str("</font>");
+        }
+    }
+    slint::StyledText::from_markdown(&markup)
+        .unwrap_or_else(|_| slint::StyledText::from_plain_text(code))
+}
+
+fn initialize_code_logic(window: &AppWindow) {
+    let logic = window.global::<CodeLogic>();
+    logic.on_highlight(|code, language| highlight_code(&code, &language));
+    logic.set_ready(true);
+}
+
 fn search_suggestions(query: &str) -> Vec<slint::SharedString> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
@@ -169,6 +323,7 @@ fn search_suggestions(query: &str) -> Vec<slint::SharedString> {
         "Icon button",
         "Small icons",
         "Alerts",
+        "Code block",
         "Tabs",
         "Animated tabs",
         "Text input",
@@ -198,6 +353,7 @@ fn filter_icons(icons: &[MynaIcon], query: &str) -> Vec<MynaIcon> {
 fn main() -> Result<(), slint::PlatformError> {
     let window = AppWindow::new()?;
     initialize_input_logic(&window);
+    initialize_code_logic(&window);
     let weak_window = window.as_weak();
     window.on_search_edited(move |query| {
         if let Some(window) = weak_window.upgrade() {
@@ -221,8 +377,72 @@ fn main() -> Result<(), slint::PlatformError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CodeInputMode, MynaIcon, edit_code, edit_mask, filter_icons, search_suggestions};
+    use super::{
+        CodeInputMode, MynaIcon, code_tokens, edit_code, edit_mask, filter_icons, highlight_code,
+        search_suggestions,
+    };
     use slint::Model;
+
+    #[test]
+    fn code_display_preserves_whitespace_unicode_and_literal_markup() {
+        let code = "  <font color=\"red\">Привіт & Rust 🦀</font>\n\n\t**literal** [link](url)\n";
+        assert_eq!(
+            highlight_code(code, "text"),
+            slint::StyledText::from_plain_text(code)
+        );
+    }
+
+    #[test]
+    fn code_highlighting_keeps_strings_and_nested_comments_intact() {
+        let code = "fn main() { let café = \"if \\\"//\\\"\"; /* outer /* inner */ end */ }";
+        let tokens = code_tokens(code, "rust");
+        assert_eq!(
+            tokens
+                .iter()
+                .map(|(text, _)| text.as_str())
+                .collect::<String>(),
+            code
+        );
+        assert!(
+            tokens
+                .iter()
+                .any(|(text, color)| text == "fn" && *color == "#c6a0f6")
+        );
+        assert!(
+            tokens
+                .iter()
+                .any(|(text, color)| text == "\"if \\\"//\\\"\"" && *color == "#b4d995")
+        );
+        assert!(
+            tokens
+                .iter()
+                .any(|(text, color)| text == "/* outer /* inner */ end */" && *color == "#858181")
+        );
+    }
+
+    #[test]
+    fn code_highlighting_respects_language_and_handles_unfinished_strings() {
+        let json = code_tokens("{\"enabled\": true, \"count\": 42}", "JSON");
+        assert!(
+            json.iter()
+                .any(|(text, color)| text == "true" && *color == "#c6a0f6")
+        );
+        assert!(
+            json.iter()
+                .any(|(text, color)| text == "42" && *color == "#e7bb70")
+        );
+        let slint = code_tokens("in-out property <string> name: \"unfinished", "slint");
+        assert!(
+            slint
+                .iter()
+                .any(|(text, color)| text == "in-out" && *color == "#c6a0f6")
+        );
+        assert_eq!(slint.last().unwrap(), &("\"unfinished".into(), "#b4d995"));
+        assert_eq!(
+            code_tokens("let value = true", "python"),
+            vec![("let value = true".into(), "")]
+        );
+    }
 
     #[test]
     fn icon_search_matches_names_and_solid_variants_without_case_sensitivity() {
