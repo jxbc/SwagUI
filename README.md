@@ -1,6 +1,6 @@
 # SwagUI - Slint (Rust) UI Components
 
-A Slint and Rust UI kit with a dark theme, the Onest typeface, 160 MynaUI icons, and an interactive component gallery.
+A Slint and Rust UI kit with customizable themes, the Onest typeface, 160 MynaUI icons, and an interactive component gallery.
 
 ![SwagUI component gallery](docs/screenshots/swag-ui.png)
 
@@ -9,8 +9,7 @@ A Slint and Rust UI kit with a dark theme, the Onest typeface, 160 MynaUI icons,
 Import your components, set their properties, and connect an action.
 
 ```slint
-import { SwagButton, SwagInput } from "swag.slint";
-import { MynaIcons } from "icons.slint";
+import { SwagButton, SwagInput, MynaIcons } from "@swagui";
 
 export component ProjectForm inherits VerticalLayout {
     callback submitted(string);
@@ -37,12 +36,21 @@ export component ProjectForm inherits VerticalLayout {
 | Components | Features |
 | --- | --- |
 | [Buttons](#buttons) | Eight styles, regular and small sizes, custom corner radius, icon buttons |
+| [Tabs](#tabs) | Standard, motion, and frosted Liquid tabs |
 | [Inputs](#text-input) | Text, textarea, password reveal, dynamic search, key codes, phone masks |
 | [Selection](#select) | Select, multi-select, checkboxes, radio groups |
+| [Switchers](#switchers) | HyperOS, Android, iOS, Swag, draggable Liquid, animated states and keyboard controls |
 | [Files](#file-picker) | Native file selection, drag and drop, single or multiple files |
 | [Modals](#modals) | Regular and compact layouts, confirmation and danger actions |
 | [Alerts](#alerts) | Neutral, info, success, warning, danger, dismissible notifications |
 | [Code](#code) | Syntax highlighting, text selection, scrolling, one-click copying |
+| [Sliders and numbers](#sliders) | Standard and Liquid sliders, numeric stepper |
+| [Loading](#progress-and-loading) | Progress bars, spinner, button loading state |
+| [Labels](#badges-and-chips) | Badges, selectable and removable chips, tooltips |
+| [Menus and overlays](#menus) | Actions, context menus, popover, drawer, bottom sheet |
+| [Data views](#lists) | Virtualized lists, sortable tables, TreeView |
+| [Date and time](#date-and-time) | Calendar and time pickers |
+| [Theme](#theme-configuration) | Runtime colors, accent, light/dark mode, typography, radii |
 | [MynaUI icons](#mynaui-icons) | 160 icons with a searchable gallery |
 
 ## Contents
@@ -55,20 +63,21 @@ export component ProjectForm inherits VerticalLayout {
 - [Buttons](#buttons)
 - [Customizing buttons](#customizing-buttons)
 - [Tabs](#tabs)
+- [Liquid tabs](#liquid-tabs)
 - [Text input](#text-input)
 - [Password input](#password-input)
 - [Select](#select)
 - [Multi-select](#multi-select)
 - [Checkboxes](#checkboxes)
 - [Radio buttons](#radio-buttons)
+- [Switchers](#switchers)
 - [File picker](#file-picker)
 - [Drag and drop](#drag-and-drop)
-- [Setting up file selection](#setting-up-file-selection)
+- [File handling](#file-handling)
 - [Textarea](#textarea)
 - [Dynamic search](#dynamic-search)
 - [Key-code-input](#key-code-input)
 - [Masked input](#masked-input)
-- [Setting up InputLogic](#setting-up-inputlogic)
 - [Modals](#modals)
 - [Alerts](#alerts)
 - [Code](#code)
@@ -76,6 +85,19 @@ export component ProjectForm inherits VerticalLayout {
 - [Theme and sizing](#theme-and-sizing)
 - [Connecting Slint and Rust](#connecting-slint-and-rust)
 - [Scrolling and overlays](#scrolling-and-overlays)
+- [Sliders](#sliders)
+- [Number input](#number-input)
+- [Progress and loading](#progress-and-loading)
+- [Tooltip](#tooltip)
+- [Badges and chips](#badges-and-chips)
+- [Menus](#menus)
+- [Popover](#popover)
+- [Drawer and bottom sheet](#drawer-and-bottom-sheet)
+- [Lists](#lists)
+- [Tables](#tables)
+- [TreeView](#treeview)
+- [Date and time](#date-and-time)
+- [Theme configuration](#theme-configuration)
 - [Checks](#checks)
 - [Resources and licenses](#resources-and-licenses)
 
@@ -87,116 +109,119 @@ Requirements:
 - On Windows with MSVC: Visual Studio Build Tools with C++ tools and the Windows SDK.
 - Platform dependencies listed in the [Slint setup guide](https://docs.slint.dev/latest/docs/slint/guide/getting-started/).
 
+Run the component gallery:
+
 ```sh
 cargo run --locked
 ```
 
-Build a release:
+Expand the window to at least 1360 × 680 to show the phone preview with Swag Home and Settings. Rooms and Scenes switch content in place. Settings sections enter from the right; going back brings the previous screen over from the left. Settings → Performance → Blur switches between blurred wallpaper and a solid background.
+
+Run the minimal example:
 
 ```sh
-cargo build --release --locked
+cargo run --locked -p swag-ui-quickstart
 ```
 
-On Windows, the executable is `target/release/swag-ui.exe`. Add `--offline` to build using cached dependencies.
+Build the gallery for release:
+
+```sh
+cargo build --release --locked -p swag-ui-gallery
+```
+
+On Windows, the executable is `target/release/swag-ui.exe`.
 
 ## Project structure
 
 ```text
 SwagUI/
+  Cargo.toml
+  build.rs
+  src/lib.rs
+  ui/
+    swag.slint
+    icons.slint
   assets/
     fonts/
-      Onest.ttf
-      OFL.txt
     icons/
-      solid/
-      LICENSE
-      ...svg
-  src/
-    main.rs
-  ui/
-    app-window.slint
-    icons.slint
-    swag.slint
-  .gitignore
-  build.rs
-  Cargo.lock
-  Cargo.toml
-  README.md
+  examples/
+    quickstart/
+    gallery/
+      assets/
+      src/main.rs
+      ui/app-window.slint
+      build.rs
+      Cargo.toml
 ```
 
-| File | Purpose |
+| Path | Purpose |
 | --- | --- |
-| `ui/swag.slint` | Shared theme, components, `InputLogic`, and `CodeLogic` |
-| `ui/icons.slint` | Named `MynaIcons` images and the `MynaIcons.all` model |
-| `ui/app-window.slint` | Component gallery and usage examples |
-| `src/main.rs` | Application entry point, input handlers, syntax highlighting, search, and tests |
-| `build.rs` | Slint build configuration |
-| `Cargo.lock` | Dependency lockfile |
+| `src/lib.rs` | Reusable input handlers, code highlighting, and optional file selection |
+| `ui/swag.slint` | Public components, theme, and shared types |
+| `ui/icons.slint` | MynaUI icons |
+| `examples/quickstart` | Minimal application using SwagUI |
+| `examples/gallery` | Component gallery and phone preview |
 
 ## Using SwagUI in your project
 
-1. Copy `ui/swag.slint`, `ui/icons.slint`, and the `assets` directory. Keep `ui` and `assets` next to each other.
-2. Add the dependencies from `Cargo.toml` and the build configuration from `build.rs`.
-3. Create your window and import the components you need.
-4. For `SwagKeyCodeInput`, `SwagMaskedInput`, and `SwagMultiSelect`, also [set up InputLogic](#setting-up-inputlogic).
-5. For `SwagFileButton` and `SwagDropZone`, [set up file selection](#setting-up-file-selection).
+The complete starter is in [examples/quickstart](examples/quickstart). For a new project, create these four files.
 
-Dependencies:
+`Cargo.toml`:
 
 ```toml
+[package]
+name = "my-app"
+version = "0.1.0"
+edition = "2024"
+
 [dependencies]
-slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "accessibility", "compat-1-18"] }
+swag-ui = { git = "https://github.com/jxbc/SwagUI" }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "compat-1-18"] }
 
 [build-dependencies]
-slint-build = "=1.19.1"
+slint-build = { version = "=1.19.1", features = ["experimental-module-builds"] }
 ```
 
 `build.rs`:
 
 ```rust
 fn main() {
-    let config = slint_build::CompilerConfiguration::new()
-        .with_style("fluent-dark".into())
-        .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
-    slint_build::compile_with_config("ui/app-window.slint", config)
-        .expect("Failed to compile Slint UI");
+    slint_build::compile("ui/app-window.slint").expect("Failed to compile app UI");
 }
 ```
 
-Minimal `ui/app-window.slint`:
+`ui/app-window.slint`:
 
 ```slint
-import { SwagTheme, SwagButton, SwagInput } from "swag.slint";
-import { MynaIcons } from "icons.slint";
+import { SwagTheme, SwagButton, SwagInput, SwagMaskedInput, SwagKeyCodeInput } from "@swagui";
 
 export component AppWindow inherits Window {
-    title: "My app";
+    title: "SwagUI";
     preferred-width: 480px;
-    preferred-height: 240px;
+    preferred-height: 420px;
     background: SwagTheme.background;
-    default-font-family: "Onest";
+    default-font-family: SwagTheme.font-family;
     default-font-size: SwagTheme.font-size;
+    private property <string> project;
 
     VerticalLayout {
         padding: 28px;
-        spacing: 20px;
+        spacing: 16px;
         alignment: start;
-
-        SwagInput {
-            label: "Project name";
-            placeholder: "Untitled";
-        }
-
+        name := SwagInput { label: "Project name"; placeholder: "Untitled"; }
+        SwagMaskedInput { label: "Phone"; mask: "XXX-XXX-XXX"; }
+        SwagKeyCodeInput { count: 3; mode: number; }
         SwagButton {
             text: "Create project";
-            icon: MynaIcons.plus;
             kind: blue;
+            clicked => { root.project = name.text; }
         }
+        Text { text: root.project; color: SwagTheme.foreground; }
     }
 }
 ```
 
-Minimal `src/main.rs` for this window:
+`src/main.rs`:
 
 ```rust
 slint::include_modules!();
@@ -206,8 +231,9 @@ fn main() -> Result<(), slint::PlatformError> {
 }
 ```
 
-Slint import paths in these examples assume the files are inside `ui`. Adjust the paths if you use a different directory.
-Examples that inherit `VerticalLayout` or `HorizontalLayout` are reusable child components. Import them into your `Window`. Use a root component that inherits `Window` to launch a standalone application, as shown above.
+Run with `cargo run --release`.
+
+Import components and icons from `@swagui`. Group SwagUI imports in one statement per Slint file.
 
 ## Buttons
 
@@ -220,6 +246,8 @@ Examples that inherit `VerticalLayout` or `HorizontalLayout` are reusable child 
 | `kind` | `ButtonKind` | `solid` | Visual style |
 | `size` | `ButtonSize` | `regular` | `regular` or `small` |
 | `enabled` | `bool` | `true` | Whether the button can be activated |
+| `loading` | `bool` | `false` | Show a spinner and block activation |
+| `tooltip` | `string` | `""` | Hover tooltip |
 | `compact` | `bool` | `false` | Show only the icon |
 | `stretch` | `bool` | `false` | Allow any size or style to fill its layout column |
 | `font-family` | `string` | `"Onest"` | Label font |
@@ -248,8 +276,7 @@ Use `focus-from-keyboard()` to focus the button with a visible keyboard focus ri
 | `ghost` | Transparent background with a smooth hover fill |
 
 ```slint
-import { SwagButton } from "swag.slint";
-import { MynaIcons } from "icons.slint";
+import { SwagButton, MynaIcons } from "@swagui";
 
 export component ButtonExamples inherits HorizontalLayout {
     spacing: 12px;
@@ -295,8 +322,7 @@ All button variants, including icon buttons and `SwagFileButton`, can be customi
 Override `width`, `height`, `min-width`, `max-width`, `border-radius`, `background`, and `border-color`, or use the font, padding, and icon properties above.
 
 ```slint
-import { SwagButton } from "swag.slint";
-import { MynaIcons } from "icons.slint";
+import { SwagButton, MynaIcons } from "@swagui";
 
 export component CustomButtonExample inherits VerticalLayout {
     SwagButton {
@@ -327,11 +353,12 @@ export component CustomButtonExample inherits VerticalLayout {
 | `current-index` | `int`, read/write | `0` |
 | `enabled` | `bool` | `true` |
 | `animated` | `bool` | `true` |
+| `scale` | `float` | `1` |
 
 Event: `selected(index: int)`. Indices start at zero. Setting `current-index` programmatically changes the selection without emitting a user selection event.
 
 ```slint
-import { SwagTheme, SwagTabs } from "swag.slint";
+import { SwagTheme, SwagTabs } from "@swagui";
 
 export component TabExample inherits VerticalLayout {
     spacing: 16px;
@@ -349,6 +376,25 @@ export component TabExample inherits VerticalLayout {
 ```
 
 Tabs have equal widths, and the indicator follows size changes. Left and Right switch tabs; Home and End select the first and last tab.
+
+### Liquid tabs
+
+`liquid-tabs` uses a frosted track and an elastic sliding indicator. Pressing a tab slightly compresses the track and brightens the indicator. Drag the indicator freely along the bar; it follows the pointer continuously while the current content stays selected. Pulling vertically or past the ends elastically stretches it. Release to snap to the nearest tab and emit `selected(index)` once. A click also selects on release. Cancelling a gesture keeps the original selection. The read-only `dragging` property reports an active drag.
+
+It shares `tabs`, `current-index`, `enabled`, `animated`, `scale`, and `selected(index: int)` with `SwagTabs`. `scale` changes the height, padding, label size, and deformation; `width` controls the overall width. Its minimum scale is `0.1`.
+
+```slint
+import { liquid-tabs } from "@swagui";
+
+export component LiquidTabsExample inherits VerticalLayout {
+    liquid-tabs {
+        tabs: ["Wi-Fi", "Bluetooth", "Mobile"];
+        current-index: 0;
+        scale: 0.9;
+        selected(index) => { debug(index); }
+    }
+}
+```
 
 ## Text input
 
@@ -397,8 +443,7 @@ Events and methods:
 | `select-suggestion(index: int)` | Apply a suggestion and emit its selection event |
 
 ```slint
-import { SwagInput } from "swag.slint";
-import { MynaIcons } from "icons.slint";
+import { SwagInput, MynaIcons } from "@swagui";
 
 export component InputExamples inherits VerticalLayout {
     spacing: 20px;
@@ -429,7 +474,7 @@ Set `error` from your application's validation logic. The base input does not va
 Use `type: password;` to mask the value. Add `with-eye-hide: true;` for a show/hide icon. Read the original value from `text`.
 
 ```slint
-import { SwagInput } from "swag.slint";
+import { SwagInput } from "@swagui";
 
 export component PasswordExample inherits VerticalLayout {
     SwagInput {
@@ -460,7 +505,7 @@ export component PasswordExample inherits VerticalLayout {
 Event: `selected(index: int)`. Methods: `show()`, `close()`, `choose(index: int)`.
 
 ```slint
-import { SwagSelect } from "swag.slint";
+import { SwagSelect } from "@swagui";
 
 export component SelectExample inherits VerticalLayout {
     out property <string> role: role-select.value;
@@ -477,7 +522,7 @@ Enter, Space, or an arrow key opens the dropdown. Arrows, Home, and End move thr
 
 ## Multi-select
 
-`SwagMultiSelect` uses the same dropdown and keeps it open while options are toggled. [Set up InputLogic](#setting-up-inputlogic) before using it.
+`SwagMultiSelect` uses the same dropdown and keeps it open while options are toggled.
 
 | Property | Type | Default |
 | --- | --- | --- |
@@ -488,8 +533,7 @@ Enter, Space, or an arrow key opens the dropdown. Arrows, Home, and End move thr
 The `label`, `options`, `enabled`, `error`, `open`, and `has-focus` properties match `SwagSelect`. Handle `selection-changed(indices: [int])` for the updated selection. Use `choose(index)` to toggle an option.
 
 ```slint
-import { SwagMultiSelect } from "swag.slint";
-export { InputLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
+import { SwagMultiSelect } from "@swagui";
 
 export component MultiSelectExample inherits VerticalLayout {
     out property <[string]> technologies: technologies-select.values;
@@ -518,7 +562,7 @@ Set `selected-indices: [];` to start with no selection. Assign an empty model at
 Event: `toggled(checked: bool)`. Method: `activate()`. Space and Enter toggle the focused checkbox.
 
 ```slint
-import { SwagCheckBox } from "swag.slint";
+import { SwagCheckBox } from "@swagui";
 
 export component CheckboxExample inherits VerticalLayout {
     in-out property <bool> remember-me: true;
@@ -544,7 +588,7 @@ export component CheckboxExample inherits VerticalLayout {
 Event: `selected(index: int)`. Arrows, Home, and End change the selection. Set `current-index: -1;` to start without a selection.
 
 ```slint
-import { SwagRadioGroup } from "swag.slint";
+import { SwagRadioGroup } from "@swagui";
 
 export component RadioExample inherits VerticalLayout {
     out property <string> plan: plan-select.value;
@@ -558,6 +602,51 @@ export component RadioExample inherits VerticalLayout {
 
 For a custom layout, use `SwagRadioButton` with `text`, `checked`, and `enabled`. Its `toggled(true)` event requests selection; update your shared selection state in the handler.
 
+## Switchers
+
+| Component | Style |
+| --- | --- |
+| `mi-switcher` | HyperOS |
+| `android-switcher` | Android |
+| `ios-switcher` | iOS |
+| `switcher` | Swag |
+| `liquid-switcher` | Frosted glass with elastic dragging |
+
+All five components share the same API.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `scale` | `float` | `1` |
+| `checked` | `bool`, read/write | `false` |
+| `text` | `string` | `""` |
+| `enabled` | `bool` | `true` |
+| `has-focus` | `bool`, output | `false` |
+
+`scale` is a `float`, defaults to `1`, and scales the track, thumb, label, spacing, borders, and Liquid deformation together. Use `0.75` for 75% size or `1.5` for 150%. Values below `0.1` use `0.1`.
+
+Event: `toggled(checked: bool)`. Method: `activate()`. Tab focuses a switch; Space or Enter toggles it. Regular switches toggle on press.
+
+`liquid-switcher` supports clicking and dragging in any direction. Its thumb stays anchored inside the track while its surface stretches with the drag. On press, the track compresses slightly and the thumb grows and immediately brightens beyond its normal On color. Both return smoothly after release. The translucent track and thumb use background blur and brighten when switched on. Release past the track midpoint to switch states; a shorter drag returns it to its previous side. Its read-only `dragging` property is `true` during a drag.
+
+```slint
+import { mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
+
+export component SwitcherExample inherits VerticalLayout {
+    in-out property <bool> notifications: true;
+    spacing: 12px;
+
+    switcher {
+        text: "Notifications";
+        checked <=> root.notifications;
+        toggled(checked) => { debug(checked); }
+    }
+    mi-switcher { text: "Wi-Fi"; checked: true; }
+    android-switcher { text: "Bluetooth"; }
+    ios-switcher { text: "Airplane mode"; }
+    liquid-switcher { text: "Sync"; checked: true; scale: 0.8; }
+}
+```
+
 ## File picker
 
 `SwagFileButton` opens the system file picker. It supports every `SwagButton` style and customization property.
@@ -566,6 +655,7 @@ For a custom layout, use `SwagRadioButton` with `text`, `checked`, and `enabled`
 | --- | --- | --- |
 | `multiple` | `bool` | `false` |
 | `files` | `[string]`, read/write | `[]` |
+| `selection-label` | `string`, output | `""` |
 
 `files-selected(paths: [string])` returns the selected paths. `browse()` opens the picker; `clear()` clears the selection. Cancel keeps the previous selection.
 
@@ -576,6 +666,7 @@ For a custom layout, use `SwagRadioButton` with `text`, `checked`, and `enabled`
 | Property | Type | Default |
 | --- | --- | --- |
 | `files` | `[string]`, read/write | `[]` |
+| `selection-label` | `string`, output | `""` |
 | `multiple` | `bool` | `true` |
 | `enabled` | `bool` | `true` |
 | `has-drag` | `bool`, output | `false` |
@@ -584,8 +675,7 @@ For a custom layout, use `SwagRadioButton` with `text`, `checked`, and `enabled`
 Event: `files-selected(paths: [string])`. Methods: `browse()`, `clear()`, `receive(paths: [string])`. With `multiple: false;`, only the first dropped file is selected.
 
 ```slint
-import { SwagTheme, SwagFileButton, SwagDropZone } from "swag.slint";
-export { FileLogic } from "swag.slint";
+import { SwagTheme, SwagFileButton, SwagDropZone } from "@swagui";
 
 export component FileExample inherits Window {
     preferred-width: 640px;
@@ -610,30 +700,15 @@ export component FileExample inherits Window {
 }
 ```
 
-## Setting up file selection
+## File handling
 
-Add these dependencies for the file controls:
+Import `SwagFileButton` or `SwagDropZone` and handle `files-selected`. File selection and drag and drop are included by default.
+
+For applications without file controls, omit their native integration:
 
 ```toml
-[dependencies]
-slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "accessibility", "raw-window-handle-06", "unstable-winit-030", "compat-1-18"] }
-rfd = "=0.17.2"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+swag-ui = { git = "https://github.com/jxbc/SwagUI", default-features = false }
 ```
-
-Export `FileLogic` from your root `.slint` file, as above. Copy `file_model()`, `file_label()`, `file_drag_position()`, `initialize_file_drop()`, and `initialize_file_logic()` from `src/main.rs`. Replace `AppWindow` in the initializers with your root component name.
-
-```rust
-use slint::Model;
-
-let window = FileExample::new()?;
-initialize_file_logic(&window);
-window.run()
-```
-
-The gallery already initializes file selection. Components return paths; handle `files-selected` to read or process the files in your application.
 
 ## Textarea
 
@@ -642,7 +717,7 @@ The gallery already initializes file selection. Components return paths; handle 
 Use the same `label`, `text`, `placeholder`, `error`, `enabled`, and `read-only` properties. Set `field-height` to change its height. Handle `edited(text: string)` for changes; Enter inserts a line break.
 
 ```slint
-import { SwagTextArea } from "swag.slint";
+import { SwagTextArea } from "@swagui";
 
 export component TextareaExample inherits VerticalLayout {
     SwagTextArea {
@@ -671,8 +746,7 @@ Combine `SwagInput` with `SwagSearchPopup`. Filter your data and pass the result
 Event: `selected(index: int)`. Forward it to `input.select-suggestion(index)`.
 
 ```slint
-import { SwagTheme, SwagInput, SwagSearchPopup } from "swag.slint";
-import { MynaIcons } from "icons.slint";
+import { SwagTheme, SwagInput, SwagSearchPopup, MynaIcons } from "@swagui";
 
 export component SearchExample inherits Window {
     preferred-width: 600px;
@@ -711,7 +785,7 @@ Place `SwagSearchPopup` directly inside the window, after the main content and o
 
 The list fades and slides in and out. Up and Down change the selection and keep it visible, Enter selects, and Escape closes the list. Selecting a result updates `text` and emits `suggestion-selected`. Clearing the query or moving focus away closes suggestions.
 
-In Rust, handle `on_query_changed` and pass a string model to `set_matches`. See `search_suggestions()` and `main()` in `src/main.rs` for a case-insensitive filtering example.
+In Rust, handle `on_query_changed` and pass a string model to `set_matches`. See `search_suggestions()` and `main()` in `examples/gallery/src/main.rs` for a case-insensitive filtering example.
 
 ## Key-code-input
 
@@ -739,9 +813,7 @@ Events:
 - `completed(value: string)` — the value changed and every cell is filled.
 
 ```slint
-import { SwagKeyCodeInput, CodeInputMode } from "swag.slint";
-
-export { InputLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
+import { SwagKeyCodeInput, CodeInputMode } from "@swagui";
 
 export component CodeExample inherits VerticalLayout {
     out property <string> code: code-input.value;
@@ -756,8 +828,6 @@ export component CodeExample inherits VerticalLayout {
     }
 }
 ```
-
-[Set up InputLogic](#setting-up-inputlogic) to enable filtering and value collection.
 
 Typing advances to the next cell. Pasting distributes allowed characters from the current cell onward and discards overflow. Backspace in an empty cell clears the previous cell and moves focus back. Left and Right move between cells.
 
@@ -785,9 +855,7 @@ The base input's `label`, `enabled`, `read-only`, `error`, `icon`, and sizing pr
 | `completed(value: string)` | The value changed and the mask is complete |
 
 ```slint
-import { SwagMaskedInput } from "swag.slint";
-
-export { InputLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
+import { SwagMaskedInput } from "@swagui";
 
 export component MaskExample inherits VerticalLayout {
     in-out property <string> phone;
@@ -801,7 +869,7 @@ export component MaskExample inherits VerticalLayout {
 }
 ```
 
-[Set up InputLogic](#setting-up-inputlogic). Use `value` for programmatic updates and submitted data, and `value-edited` for user changes. Do not replace the inherited `edited` or `key-pressed` handlers; the mask uses them.
+Use `value` for programmatic updates and submitted data, and `value-edited` for user changes. Do not replace the inherited `edited` or `key-pressed` handlers; the mask uses them.
 
 | Mask | Display | `value` |
 | --- | --- | --- |
@@ -812,23 +880,6 @@ export component MaskExample inherits VerticalLayout {
 The number of `X` characters sets the maximum length. Invalid characters and excess digits are discarded. Separators appear as the value fills in; Backspace and Delete work across separators.
 
 Use `X` and nonnumeric separators. Fixed country-code digits in the mask are not supported; keep such prefixes separately. `complete` checks filled positions, not whether a phone number exists. An empty mask produces an empty value and `complete: false`.
-
-## Setting up InputLogic
-
-The gallery already initializes `InputLogic`. When using code inputs, masked inputs, or multi-selects in another application:
-
-1. Export the types from your root `.slint` file, as shown in the examples above.
-2. Copy `code_character_allowed()`, `edit_code()`, `edit_mask()`, `toggle_selection()`, and `initialize_input_logic()` from `src/main.rs`.
-3. Replace `AppWindow` in the `initialize_input_logic()` signature with your generated root component's name.
-4. Initialize the handlers after creating the window and before calling `run()`.
-
-```rust
-use slint::Model;
-
-let window = AppWindow::new()?;
-initialize_input_logic(&window);
-window.run()
-```
 
 ## Modals
 
@@ -852,7 +903,7 @@ window.run()
 - `close()` — close the modal programmatically.
 
 ```slint
-import { SwagTheme, SwagButton, SwagModal } from "swag.slint";
+import { SwagTheme, SwagButton, SwagModal } from "@swagui";
 
 export component ModalExample inherits Window {
     preferred-width: 640px;
@@ -909,7 +960,7 @@ Kinds: `neutral`, `info`, `success`, `warning`, `danger`.
 Handle `dismissed()` to remove a dismissible alert.
 
 ```slint
-import { SwagAlert } from "swag.slint";
+import { SwagAlert } from "@swagui";
 
 export component AlertExamples inherits VerticalLayout {
     in-out property <bool> show-update: true;
@@ -945,8 +996,7 @@ export component AlertExamples inherits VerticalLayout {
 Use `copy()` to copy the entire snippet. `copied()` fires after copying.
 
 ```slint
-import { SwagTheme, SwagCode } from "swag.slint";
-export { CodeLogic } from "swag.slint";
+import { SwagTheme, SwagCode } from "@swagui";
 
 export component CodeExample inherits Window {
     preferred-width: 640px;
@@ -967,14 +1017,6 @@ export component CodeExample inherits Window {
 }
 ```
 
-For syntax highlighting, copy `code_language()`, `code_tokens()`, `highlight_code()`, and `initialize_code_logic()` from `src/main.rs`. Replace `AppWindow` in the initializer with your root component name, then initialize it before `run()`:
-
-```rust
-let window = CodeExample::new()?;
-initialize_code_logic(&window);
-window.run()
-```
-
 Set `language` to one of these values:
 
 | Language | Values |
@@ -992,15 +1034,14 @@ Set `language` to one of these values:
 
 HTML `<style>` and `<script>` blocks use CSS and JavaScript highlighting. JSX and TSX support tags, attributes, and embedded expressions.
 
-Language names are case-insensitive. Other values display plain code. Without initialization, code remains selectable and copyable without highlighting.
+Language names are case-insensitive. Other values display plain code.
 
 ## MynaUI icons
 
 The kit includes 160 SVG icons: 128 outline and 32 solid. Find their names in `ui/icons.slint` and the files in `assets/icons` and `assets/icons/solid`.
 
 ```slint
-import { SwagButton, SwagInput } from "swag.slint";
-import { MynaIcons } from "icons.slint";
+import { SwagButton, SwagInput, MynaIcons } from "@swagui";
 
 export component IconExamples inherits HorizontalLayout {
     spacing: 16px;
@@ -1055,11 +1096,11 @@ Source: [MynaUI Icons, commit db4c1b9](https://github.com/praveenjuge/mynaui-ico
 
 ## Theme and sizing
 
-Edit `SwagTheme` in `ui/swag.slint` to customize the shared theme.
+Configure [SwagTheme tokens](#theme-configuration) from the application to customize the shared theme.
 
 | Token | Value |
 | --- | --- |
-| `background` | `#050505` |
+| `background` | `#0e0e10` |
 | `surface` | `#141414` |
 | `raised` | `#292727` |
 | `border` | `#343232` |
@@ -1084,7 +1125,7 @@ Input fields use a 16 px radius, modals use 24 px, and standard buttons and tabs
 Use root component properties for data and callbacks for actions. Use `<=>` for two-way bindings.
 
 ```slint
-import { SwagTheme, SwagInput, SwagButton } from "swag.slint";
+import { SwagTheme, SwagInput, SwagButton } from "@swagui";
 
 export component BridgeExample inherits Window {
     preferred-width: 480px;
@@ -1147,7 +1188,7 @@ let model: slint::ModelRc<slint::SharedString> =
     std::rc::Rc::new(slint::VecModel::from(matches)).into();
 ```
 
-Pass `model` to the generated setter, such as `set_matches(model)`. Use `as_weak()` and `upgrade()` to access the window from a stored callback, as shown in `src/main.rs`.
+Pass `model` to the generated setter, such as `set_matches(model)`. Use `as_weak()` and `upgrade()` to access the window from a stored callback, as shown in `examples/gallery/src/main.rs`.
 
 ## Scrolling and overlays
 
@@ -1161,8 +1202,8 @@ To make your content scroll:
 Example:
 
 ```slint
+import { SwagTheme } from "@swagui";
 import { ScrollView } from "std-widgets.slint";
-import { SwagTheme } from "swag.slint";
 
 export component ScrollExample inherits Window {
     preferred-width: 600px;
@@ -1190,12 +1231,315 @@ export component ScrollExample inherits Window {
 }
 ```
 
+## Sliders
+
+`SwagSlider` and `liquid-slider` support pointer dragging, keyboard arrows, Home/End, and accessibility actions.
+
+| Property | Default |
+| --- | --- |
+| `value` | `0`, read/write |
+| `minimum`, `maximum` | `0`, `100` |
+| `step` | `1`; use `0` for continuous movement |
+| `enabled` | `true` |
+| `label` | `""`, accessible name |
+| `dragging`, `has-focus` | Read only |
+
+Events: `edited(value: float)` during interaction and `accepted(value: float)` after release or a keyboard adjustment. Methods: `increment()`, `decrement()`. Programmatic value changes do not emit these events.
+
+```slint
+import { SwagSlider, liquid-slider } from "@swagui";
+
+export component Sliders inherits VerticalLayout {
+    in-out property <float> volume: 50;
+    SwagSlider { label: "Volume"; value <=> root.volume; }
+    liquid-slider { label: "Brightness"; value: 65; step: 0; }
+}
+```
+
+## Number input
+
+`SwagNumberInput` combines a numeric editor with decrease/increase buttons. It commits on Enter or focus loss and supports Up/Down. Invalid input restores the previous value; decimal commas are accepted.
+
+| Property | Default |
+| --- | --- |
+| `value` | `0`, read/write |
+| `minimum`, `maximum` | `0`, `100` |
+| `step` | `1` |
+| `decimals` | `0`, display precision from 0 to 8 |
+| `enabled`, `read-only` | `true`, `false` |
+
+Events: `edited(value: float)`, `accepted(value: float)` on Enter. Methods: `increment()`, `decrement()`.
+
+```slint
+import { SwagNumberInput } from "@swagui";
+
+export component Quantity inherits VerticalLayout {
+    SwagNumberInput { minimum: 0; maximum: 10; step: 0.5; decimals: 1; value: 2.5; }
+}
+```
+
+## Progress and loading
+
+`SwagProgress` takes `value`, `minimum` (0), `maximum` (100), `indeterminate` (false), and `tint` (the theme accent). Its default height is 6px.
+
+`SwagSpinner` takes `running` (true), `tint`, and `stroke-width` (2px). Its default size is 24px. Bind `running` or `indeterminate` to the application's loading state.
+
+Every `SwagButton` supports `loading: true`. While loading, a spinner replaces the content, the button keeps its size, and mouse and keyboard activation are blocked.
+
+```slint
+import { SwagButton, SwagProgress, SwagSpinner } from "@swagui";
+
+export component Upload inherits VerticalLayout {
+    in property <bool> busy: false;
+    in property <float> progress: 0;
+    callback upload;
+    SwagProgress { value: root.progress; }
+    SwagSpinner { running: root.busy; }
+    SwagButton { text: "Upload"; kind: blue; loading: root.busy; clicked => { root.upload(); } }
+}
+```
+
+## Tooltip
+
+Set `tooltip` on `SwagButton`, including icon and file buttons:
+
+```slint
+import { SwagButton, MynaIcons } from "@swagui";
+
+export component Help inherits HorizontalLayout {
+    SwagButton { text: "Information"; icon: MynaIcons.info-circle; compact: true; tooltip: "Project information"; }
+}
+```
+
+For other elements, put `SwagTooltip` inside Slint's `Tooltip`:
+
+```slint
+import { SwagTooltip } from "@swagui";
+
+export component Status inherits Rectangle {
+    width: 32px; height: 32px;
+    Tooltip { SwagTooltip { text: "Connected"; } }
+}
+```
+
+## Badges and chips
+
+`SwagBadge` shows a `text` label using an `AlertKind`: `neutral`, `info`, `success`, `warning`, or `danger`. Set `dot: true` for a small status dot.
+
+`SwagChip` takes `text`, `icon`, `selected` (read/write), `selectable` (true), `dismissible` (false), and `enabled` (true). Events: `clicked()`, `toggled(selected: bool)`, `dismissed()`. Remove dismissed chips from the application's model or conditional layout.
+
+```slint
+import { SwagBadge, SwagChip } from "@swagui";
+
+export component Labels inherits HorizontalLayout {
+    SwagBadge { text: "Online"; kind: success; }
+    SwagChip { text: "Rust"; selected: true; }
+}
+```
+
+## Menus
+
+`SwagMenu.items` is a model of `SwagMenuItem` values:
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `id`, `text`, `shortcut` | `string` | `""` |
+| `icon` | `image` | Empty image |
+| `disabled`, `separator`, `destructive` | `bool` | `false` |
+
+Place `SwagMenu` directly inside the window. `show-at(x, y)` opens it at window coordinates. `close()` dismisses it; `choose(index)` activates an enabled action. `open` is read only. Events: `triggered(index: int, id: string)`, `opened()`, `closed()`.
+
+The menu supports Up/Down, Home/End, Enter/Space, Escape, and outside clicks. Separators and disabled items are skipped. `shortcut` displays a label; the application handles the actual shortcut. Customize `menu-width` (240px) and `popup-max-height` (360px).
+
+```slint
+import { SwagButton, SwagMenu } from "@swagui";
+
+export component Actions inherits Window {
+    SwagButton {
+        text: "Actions";
+        clicked => { menu.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); }
+    }
+    menu := SwagMenu {
+        items: [{ id: "open", text: "Open" }, { separator: true }, { id: "delete", text: "Delete", destructive: true }];
+        triggered(index, id) => { root.action(id); }
+    }
+    callback action(string);
+}
+```
+
+`SwagContextMenu` wraps content and provides `items` and `triggered(index, id)`. Right-click or Shift+F10 opens the platform's context menu. It supports labels, icons, and disabled actions; separator records are skipped. Left-clicks still reach the content.
+
+```slint
+import { SwagContextMenu } from "@swagui";
+
+export component Files inherits Rectangle {
+    SwagContextMenu {
+        items: [{ id: "rename", text: "Rename" }, { id: "delete", text: "Delete", destructive: true }];
+        Rectangle { background: #202024; }
+    }
+}
+```
+
+## Popover
+
+`SwagPopover` displays child content in an anchored popup. Place it directly in the window and call `show-at(x, y)`. Escape, outside clicks, and `close()` dismiss it. Events: `opened()`, `closed()`. Properties: read-only `open`, `panel-width` (280px), `popup-max-height` (420px). Longer content scrolls.
+
+```slint
+import { SwagPopover, SwagInput } from "@swagui";
+
+export component Editor inherits Window {
+    details := SwagPopover {
+        panel-width: 300px;
+        SwagInput { label: "Project name"; }
+    }
+}
+```
+
+## Drawer and bottom sheet
+
+Place `SwagDrawer` or `SwagBottomSheet` after the window's main content. Bind `open` to application state and put content inside. Both animate in and out and close with Escape, the close icon, or a backdrop click.
+
+| Property | Default |
+| --- | --- |
+| `open` | `false`, read/write |
+| `title` | `""` |
+| `edge` | `right`; `left`, `right`, or `bottom` |
+| `panel-extent` | `360px`, width for side drawers or height for sheets |
+| `dismiss-on-backdrop` | `true` |
+
+`SwagBottomSheet` sets `edge: bottom`. Events: `opened()`, `closed()` when `open` changes. Method: `close()`.
+
+```slint
+import { SwagDrawer, SwagInput } from "@swagui";
+
+export component Details inherits Window {
+    in-out property <bool> details-open: false;
+    SwagDrawer { title: "Project"; open <=> root.details-open; SwagInput { label: "Name"; } }
+}
+```
+
+## Lists
+
+`SwagList` uses a virtualized view. `items` contains `SwagListItem` records with `id`, `title`, `description`, `icon`, `meta`, and `disabled`. Omitted fields use empty values or `false`.
+
+Properties: `current-index` (read/write, initially -1), `row-height` (64px), `enabled`. Events: `selected(index, id)` and `activated(index, id)` on double-click or Enter. Method: `choose(index)`. Up/Down and Home/End skip disabled rows.
+
+```slint
+import { SwagList } from "@swagui";
+
+export component Projects inherits VerticalLayout {
+    SwagList { height: 240px; items: [{ id: "ui", title: "SwagUI", description: "Component library" }, { id: "home", title: "Swag Home" }]; }
+}
+```
+
+## Tables
+
+`SwagTable` takes `columns: [string]` and `rows: [SwagTableRow]`. Each row contains `id: string` and `cells: [string]`. Rows are virtualized.
+
+| Property | Default |
+| --- | --- |
+| `current-index` | `-1`, read/write, index in the original `rows` model |
+| `sort-column`, `sort-ascending` | `-1`, `true`, read/write |
+| `sortable`, `sort-locally` | `true` |
+| `row-height` | `44px` |
+| `enabled` | `true` |
+
+Click a header to sort. Numbers sort numerically before text; text is case-insensitive. Selection indices still refer to the original model after sorting. Set `sort-locally: false` to handle ordering in the application.
+
+Events: `selected(index, id)`, `activated(index, id)`, `sort-changed(column, ascending)`. Methods: `choose(index)`, `sort-by(column, ascending)`. Up/Down and Home/End navigate visible order; Enter activates the selected row.
+
+```slint
+import { SwagTable } from "@swagui";
+
+export component Projects inherits VerticalLayout {
+    SwagTable {
+        columns: ["Project", "Stars"];
+        rows: [{ id: "ui", cells: ["SwagUI", "120"] }, { id: "home", cells: ["Swag Home", "24"] }];
+    }
+}
+```
+
+## TreeView
+
+`SwagTreeView.nodes` is a flat model of `SwagTreeNode`: `id`, `parent-id`, `title`, `icon`, and `disabled`. Use unique, nonempty IDs. An empty `parent-id` makes a root node. Nodes with a missing parent are displayed at the root.
+
+Properties: `current-id` and `expanded-ids` (read/write), `visible-count` (read only), `row-height` (40px), `enabled`. Methods: `expand(id)`, `collapse(id)`, `toggle(id)`.
+
+Events: `selected(id)`, `activated(id)`, `expanded(id, open)`. Up/Down and Home/End navigate; Left/Right collapse, expand, or move between parent and child. Double-clicking a branch toggles it; Enter or double-clicking a leaf activates it.
+
+```slint
+import { SwagTreeView } from "@swagui";
+
+export component Workspace inherits VerticalLayout {
+    SwagTreeView {
+        expanded-ids: ["src"];
+        nodes: [{ id: "src", title: "src" }, { id: "lib", parent-id: "src", title: "lib.rs" }];
+    }
+}
+```
+
+## Date and time
+
+`SwagDatePicker.value` is a read/write `SwagDate` with `year`, `month` (1–12), and `day`. It defaults to today's date. `minimum` and `maximum` limit selection and clamp the value; supported years are 1–9999.
+
+Click to open the calendar. Use the header arrows or Page Up/Down for months, arrow keys for days, and Enter to select. Events: `selected(date: SwagDate)`, `opened()`, `closed()`. Methods: `show()`, `close()`, `choose(date)`.
+
+`SwagTimePicker.value` is a read/write `SwagTime` with `hour` (0–23) and `minute` (0–59). It defaults to the current time. Set `minute-step` (default 1) for minute increments. Events: `selected(time: SwagTime)`, `opened()`, `closed()`. Methods: `show()`, `close()`, `confirm()`.
+
+Both pickers support `enabled`, outside-click dismissal, and Escape.
+
+```slint
+import { SwagDatePicker, SwagTimePicker } from "@swagui";
+
+export component Schedule inherits HorizontalLayout {
+    SwagDatePicker { value: { year: 2026, month: 11, day: 29 }; }
+    SwagTimePicker { value: { hour: 10, minute: 30 }; minute-step: 5; }
+}
+```
+
+## Theme configuration
+
+Set shared tokens from the application. Components react to changes at runtime.
+
+| Token | Default |
+| --- | --- |
+| `light` | `false`, switches default light/dark colors |
+| `accent`, `accent-foreground` | `#2563eb`, `#ffffff` |
+| `background`, `surface`, `raised`, `border` | Application and component surfaces |
+| `foreground`, `secondary`, `placeholder`, `danger` | Text and status colors |
+| `radius` | `16px`, fields and panels |
+| `control-radius` | `999px`, pill buttons; set a smaller value for rounded corners |
+| `control-height` | `48px` |
+| `font-family`, `font-size` | `"Onest"`, `15px` |
+| `motion` | `160ms`; set `0ms` for immediate transitions using this token |
+
+Explicit custom token values are retained when switching light/dark mode. Component properties can still override the shared defaults.
+
+```slint
+import { SwagTheme, SwagButton } from "@swagui";
+
+export component AppWindow inherits Window {
+    init => { SwagTheme.accent = #8864ee; SwagTheme.control-radius = 12px; }
+    background: SwagTheme.background;
+    default-font-family: SwagTheme.font-family;
+    SwagButton { text: "Save"; kind: blue; }
+}
+```
+
+From Rust:
+
+```rust
+let theme = window.global::<swag_ui::SwagTheme>();
+theme.set_light(true);
+theme.set_accent(slint::Color::from_rgb_u8(136, 100, 238));
+```
+
 ## Checks
 
 ```sh
-cargo fmt --check
-cargo check --locked
-cargo test --locked
+cargo fmt --all --check
+cargo check --workspace --all-features --locked
+cargo test --workspace --all-features --locked
 ```
 
 ## Resources and licenses

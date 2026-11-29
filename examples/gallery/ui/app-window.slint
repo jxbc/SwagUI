@@ -1,9 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, InputLogic, FileLogic } from "swag.slint";
-import { MynaIcons, MynaIcon } from "icons.slint";
-
-export { InputLogic, CodeLogic, FileLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
-export { MynaIcons, MynaIcon } from "icons.slint";
+import { SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
 
 component Caption inherits Text {
     color: SwagTheme.secondary;
@@ -18,6 +14,325 @@ component SectionTitle inherits Text {
     font-family: "Onest";
 }
 
+component PhoneToggle inherits HorizontalLayout {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in-out property <bool> checked;
+    spacing: 12px;
+    height: 48px;
+    Rectangle { width: 20px; Image { y: (parent.height - self.height) / 2; source: root.icon; width: 20px; height: 20px; colorize: SwagTheme.secondary; } }
+    Text { text: root.text; color: SwagTheme.foreground; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+    liquid-switcher { scale: 0.8; checked <=> root.checked; enabled: root.enabled; }
+}
+
+component PhoneLink inherits SwagButton {
+    in property <image> leading-icon;
+    compact: true;
+    stretch: true;
+    kind: ghost;
+    height: 52px;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Rectangle { width: 20px; Image { y: (parent.height - self.height) / 2; source: root.leading-icon; width: 20px; height: 20px; colorize: SwagTheme.secondary; } }
+        Text { text: root.text; color: SwagTheme.foreground; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+        Rectangle { width: 16px; Image { y: (parent.height - self.height) / 2; source: MynaIcons.chevron-right; width: 16px; height: 16px; colorize: SwagTheme.secondary; } }
+    }
+}
+
+component PhonePreview inherits Rectangle {
+    in property <bool> enabled: true;
+    in-out property <bool> light-on: true;
+    in-out property <bool> curtains-closed: false;
+    in-out property <bool> wifi-on: true;
+    in-out property <bool> bluetooth-on: false;
+    in-out property <bool> notifications-on: true;
+    in-out property <bool> quiet-hours: false;
+    in-out property <bool> reduce-motion: false;
+    in-out property <bool> settings-blur: true;
+    in-out property <int> palette: 0;
+    in-out property <string> device-name: "Swag Phone";
+    private property <int> app: 1;
+    private property <int> detail: 1;
+    private property <int> scene: 0;
+    private property <int> home-tab: 0;
+    private property <bool> app-open: true;
+    private property <bool> detail-open: false;
+    private property <bool> back-navigation: false;
+    private property <float> app-reveal: root.app-open ? 1 : 0;
+    private property <float> detail-reveal: root.detail-open ? 1 : 0;
+    private property <color> surface: root.palette == 0 ? #111114 : #111923;
+    private property <image> wallpaper: @image-url("../assets/phone-wallpaper.png");
+    private property <image> blurred-wallpaper: @image-url("phone-wallpaper-blurred.png");
+    private property <image> empty-icon;
+    out property <string> screen: !root.app-open ? "desktop" : root.detail-open ? (root.detail == 1 ? "room" : root.detail == 3 ? "connections" : root.detail == 4 ? "appearance" : root.detail == 5 ? "notifications" : "performance") : root.app == 1 ? (root.home-tab == 0 ? "home" : "scenes") : "settings";
+
+    public function open-app(page: int) {
+        root.app = page;
+        root.detail-open = false;
+        root.back-navigation = false;
+        root.home-tab = 0;
+        root.app-open = true;
+    }
+    public function open-detail(page: int) {
+        if !root.detail-open && root.detail-reveal > 0.001 { return; }
+        root.back-navigation = false;
+        root.detail = page;
+        root.detail-open = true;
+    }
+    public function close-detail() { root.back-navigation = root.app == 2; root.detail-open = false; }
+    public function go-home() { root.close-detail(); root.app-open = false; }
+
+    animate app-reveal, detail-reveal { duration: root.reduce-motion ? 0ms : 280ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+    background: #242428;
+    border-width: 1px;
+    border-color: #48484f;
+    border-radius: 42px;
+
+    display := Rectangle {
+        x: 7px; y: 7px;
+        width: parent.width - 14px;
+        height: parent.height - 14px;
+        border-radius: 36px;
+        background: root.palette == 0 ? #151b1b : #131b2d;
+        clip: true;
+        animate background { duration: 180ms; }
+
+        Image { source: root.wallpaper; width: parent.width; height: parent.height; image-fit: cover; }
+
+        VerticalLayout {
+            x: 24px; y: 96px; width: parent.width - 48px; height: 350px;
+            spacing: 12px;
+            alignment: start;
+            Text { text: "9:41"; color: SwagTheme.foreground; font-size: 54px; font-weight: 600; horizontal-alignment: center; }
+            Caption { text: root.device-name; horizontal-alignment: center; font-size: 14px; }
+            Rectangle { height: 48px; }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 28px;
+                for app[index] in [{ name: "Swag Home", icon: MynaIcons.home }, { name: "Settings", icon: MynaIcons.cog }]: VerticalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    SwagButton {
+                        width: 76px; height: 76px;
+                        border-radius: 24px;
+                        compact: true; stretch: true;
+                        kind: glass;
+                        icon: app.icon;
+                        icon-size: 32px;
+                        text: app.name;
+                        enabled: root.enabled && !root.app-open;
+                        clicked => { root.open-app(index + 1); }
+                    }
+                    Caption { text: app.name; horizontal-alignment: center; color: SwagTheme.foreground; }
+                }
+            }
+        }
+
+        Rectangle {
+            background: #000000;
+            opacity: root.app-reveal * 0.35;
+            visible: root.app-reveal > 0;
+        }
+
+        app-sheet := Rectangle {
+            y: 48px + (parent.height - 48px) * (1 - root.app-reveal);
+            width: parent.width;
+            height: parent.height - 24px;
+            border-radius: 24px;
+            background: root.app == 2 && root.settings-blur ? transparent : root.surface;
+            visible: root.app-open || root.app-reveal > 0;
+            animate background { duration: 180ms; }
+
+            Rectangle {
+                x: root.app == 2 && root.back-navigation ? -self.width * root.detail-reveal : 0px;
+                y: 0px;
+                z: root.app == 2 && root.back-navigation ? 2 : 0;
+                width: parent.width;
+                height: parent.height;
+                border-radius: 24px;
+                background: root.surface;
+                clip: true;
+                if root.app == 2 && root.settings-blur: Image {
+                    x: -parent.x;
+                    y: -app-sheet.y;
+                    width: display.width;
+                    height: display.height;
+                    source: root.blurred-wallpaper;
+                    image-fit: cover;
+                }
+                if root.app == 2 && root.settings-blur: Rectangle {
+                    background: root.surface.with-alpha(0.58);
+                    border-radius: 24px;
+                }
+                ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: as-needed;
+                content-width: self.visible-width;
+                content-height: max(self.visible-height, app-content.min-height);
+                app-content := VerticalLayout {
+                    padding: 20px;
+                    padding-bottom: 64px;
+                    spacing: 18px;
+                    alignment: start;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        SwagButton { text: "Home"; icon: MynaIcons.chevron-left; compact: true; kind: ghost; size: small; enabled: root.enabled && root.app-open && !root.detail-open; clicked => { root.go-home(); } }
+                        Text { text: root.app == 1 ? "Swag Home" : "Settings"; color: SwagTheme.foreground; font-size: 23px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                    }
+
+                    if root.app == 1: VerticalLayout {
+                        spacing: 16px;
+                        home-tabs := liquid-tabs {
+                            tabs: ["Rooms", "Scenes"];
+                            current-index <=> root.home-tab;
+                            scale: 0.8;
+                            enabled: root.enabled && root.app-open && !root.detail-open;
+                        }
+                        if root.home-tab == 0: VerticalLayout {
+                            spacing: 16px;
+                        Rectangle {
+                            height: 172px;
+                            border-radius: 22px;
+                            background: root.light-on ? @linear-gradient(135deg, #564132, #28242a) : @linear-gradient(135deg, #252b36, #171a21);
+                            animate background { duration: 240ms; }
+                            Rectangle { x: parent.width - 94px; y: 22px; width: 68px; height: 63px; border-radius: 10px; background: root.curtains-closed ? #42404c : @linear-gradient(150deg, #9b88bd, #4c627c); animate background { duration: 240ms; } }
+                            Rectangle { x: parent.width - 62px; y: 22px; width: 3px; height: 63px; background: #282733; }
+                            Rectangle { x: 45px; y: 35px; width: 3px; height: 78px; background: #a39586; }
+                            Rectangle { x: 28px; y: 30px; width: 38px; height: 26px; border-radius: 10px; background: root.light-on ? #efd298 : #696b76; animate background { duration: 200ms; } }
+                            Rectangle { x: 89px; y: 77px; width: parent.width - 113px; height: 39px; border-radius: 11px; background: root.light-on ? #94816c : #525766; animate background { duration: 240ms; } }
+                            Rectangle { x: 81px; y: 89px; width: parent.width - 97px; height: 31px; border-radius: 9px; background: root.light-on ? #b39b80 : #686e80; animate background { duration: 240ms; } }
+                            Text { x: 18px; y: 136px; text: "Living room"; color: SwagTheme.foreground; font-size: 18px; font-weight: 500; }
+                            Image { x: parent.width - 34px; y: 140px; width: 16px; height: 16px; source: MynaIcons.chevron-right; colorize: SwagTheme.foreground; }
+                            TouchArea { enabled: root.enabled && root.app-open && !root.detail-open; clicked => { root.open-detail(1); } }
+                        }
+                        Caption { text: "Devices"; }
+                        PhoneToggle { text: "Main light"; icon: MynaIcons.sun; checked <=> root.light-on; enabled: root.enabled && root.app-open && !root.detail-open; }
+                        PhoneToggle { text: "Curtains"; icon: MynaIcons.grid; checked <=> root.curtains-closed; enabled: root.enabled && root.app-open && !root.detail-open; }
+                        }
+                        if root.home-tab == 1: VerticalLayout {
+                            spacing: 12px;
+                            for name[index] in ["Evening", "Movie", "Away"]: SwagButton {
+                                text: name;
+                                icon: root.scene == index ? MynaIcons.check : root.empty-icon;
+                                kind: root.scene == index ? ButtonKind.blue : ButtonKind.glass;
+                                enabled: root.enabled && root.app-open && !root.detail-open;
+                                clicked => { root.scene = index; root.light-on = index != 2; root.curtains-closed = index != 0; }
+                            }
+                        }
+                    }
+
+                    if root.app == 2: VerticalLayout {
+                        spacing: 16px;
+                        SwagInput { label: "Device name"; text <=> root.device-name; field-height: 44px; enabled: root.enabled && root.app-open && !root.detail-open; }
+                        for item[index] in [{ title: "Connections", icon: MynaIcons.wifi }, { title: "Appearance", icon: MynaIcons.moon }, { title: "Notifications", icon: MynaIcons.bell }, { title: "Performance", icon: MynaIcons.microchip }]: PhoneLink {
+                            text: item.title;
+                            leading-icon: item.icon;
+                            enabled: root.enabled && root.app-open && !root.detail-open;
+                            clicked => { root.open-detail(index + 3); }
+                        }
+                    }
+                }
+            }
+            }
+
+            Rectangle {
+                z: root.app == 2 && root.back-navigation ? 1.5 : 0.5;
+                background: #000000;
+                opacity: root.app == 2 && root.back-navigation ? (1 - root.detail-reveal) * 0.35 : root.detail-reveal * 0.4;
+                visible: root.detail-reveal > 0;
+                TouchArea { enabled: root.detail-open; clicked => { root.close-detail(); } }
+            }
+
+            Rectangle {
+                x: root.app == 2 && !root.back-navigation ? parent.width * (1 - root.detail-reveal) : 0px;
+                y: root.app == 2 ? 0px : parent.height * (1 - root.detail-reveal);
+                z: 1;
+                width: parent.width;
+                height: parent.height + 24px;
+                border-radius: 24px;
+                background: root.surface;
+                visible: root.detail-open || root.detail-reveal > 0;
+                clip: true;
+                if root.app == 2 && root.settings-blur: Image {
+                    x: -parent.x;
+                    y: -app-sheet.y;
+                    width: display.width;
+                    height: display.height;
+                    source: root.blurred-wallpaper;
+                    image-fit: cover;
+                }
+                if root.app == 2 && root.settings-blur: Rectangle {
+                    background: root.surface.with-alpha(0.58);
+                    border-radius: 24px;
+                }
+                ScrollView {
+                    horizontal-scrollbar-policy: always-off;
+                    vertical-scrollbar-policy: as-needed;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, detail-content.min-height);
+                    detail-content := VerticalLayout {
+                        padding: 20px;
+                        padding-bottom: 88px;
+                        spacing: 20px;
+                        alignment: start;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            SwagButton { text: "Back"; icon: MynaIcons.chevron-left; compact: true; kind: ghost; size: small; enabled: root.enabled && root.detail-open; clicked => { root.close-detail(); } }
+                            Text { text: root.detail == 1 ? "Living room" : root.detail == 3 ? "Connections" : root.detail == 4 ? "Appearance" : root.detail == 5 ? "Notifications" : "Performance"; color: SwagTheme.foreground; font-size: 21px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                        }
+                        if root.detail == 1: VerticalLayout {
+                            spacing: 12px;
+                            PhoneToggle { text: "Main light"; icon: MynaIcons.sun; checked <=> root.light-on; enabled: root.enabled && root.detail-open; }
+                            PhoneToggle { text: "Curtains"; icon: MynaIcons.grid; checked <=> root.curtains-closed; enabled: root.enabled && root.detail-open; }
+                        }
+                        if root.detail == 3: VerticalLayout {
+                            spacing: 12px;
+                            PhoneToggle { text: "Wi-Fi"; icon: MynaIcons.wifi; checked <=> root.wifi-on; enabled: root.enabled && root.detail-open; }
+                            PhoneToggle { text: "Bluetooth"; icon: MynaIcons.bluetooth; checked <=> root.bluetooth-on; enabled: root.enabled && root.detail-open; }
+                        }
+                        if root.detail == 4: VerticalLayout {
+                            spacing: 20px;
+                            SwagRadioGroup { options: ["Graphite", "Midnight"]; current-index <=> root.palette; enabled: root.enabled && root.detail-open; }
+                            SwagCheckBox { text: "Reduce motion"; checked <=> root.reduce-motion; enabled: root.enabled && root.detail-open; }
+                        }
+                        if root.detail == 5: VerticalLayout {
+                            spacing: 12px;
+                            PhoneToggle { text: "Notifications"; icon: MynaIcons.bell; checked <=> root.notifications-on; enabled: root.enabled && root.detail-open; }
+                            SwagCheckBox { text: "Quiet hours"; checked <=> root.quiet-hours; enabled: root.enabled && root.detail-open && root.notifications-on; }
+                        }
+                        if root.detail == 6: PhoneToggle {
+                            text: "Blur";
+                            icon: MynaIcons.image;
+                            checked <=> root.settings-blur;
+                            enabled: root.enabled && root.detail-open;
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            x: 24px; y: 16px; width: parent.width - 48px; height: 18px;
+            spacing: 8px;
+            Text { text: "9:41"; color: SwagTheme.foreground; font-size: 12px; font-weight: 600; horizontal-stretch: 1; }
+            Image { source: MynaIcons.wifi; width: 15px; height: 15px; colorize: root.wifi-on ? SwagTheme.foreground : SwagTheme.secondary; }
+            Rectangle { width: 22px; height: 11px; border-radius: 3px; border-width: 1px; border-color: #ffffff70; Rectangle { x: 2px; y: 2px; width: 15px; height: 7px; border-radius: 1px; background: SwagTheme.foreground; } }
+        }
+        Rectangle { x: (parent.width - 82px) / 2; y: 10px; width: 82px; height: 20px; border-radius: 10px; background: #050506; }
+        SwagButton {
+            x: (parent.width - 112px) / 2; y: parent.height - 28px; width: 112px; height: 24px;
+            text: "Home"; kind: ghost; compact: true; stretch: true;
+            enabled: root.enabled;
+            clicked => { root.go-home(); }
+            Rectangle { x: 10px; y: 12px; width: 92px; height: 4px; border-radius: 2px; background: #ffffff88; }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "SwagUI";
     preferred-width: 1140px;
@@ -25,7 +340,7 @@ export component AppWindow inherits Window {
     min-width: 780px;
     min-height: 540px;
     background: SwagTheme.background;
-    default-font-family: "Onest";
+    default-font-family: SwagTheme.font-family;
     default-font-size: SwagTheme.font-size;
     in property <[string]> search-suggestions;
     callback search-edited(string);
@@ -34,15 +349,33 @@ export component AppWindow inherits Window {
     private property <bool> controls-enabled: true;
     private property <string> last-action;
     private property <bool> liked: false;
+    private property <bool> chip-visible: true;
+    private property <bool> demo-loading: false;
+    private property <int> demo-progress: 62;
+    private property <[SwagMenuItem]> action-items: [
+        { id: "open", text: "Open", icon: MynaIcons.folder, shortcut: "Ctrl+O" },
+        { id: "duplicate", text: "Duplicate", icon: MynaIcons.copy },
+        { separator: true },
+        { id: "delete", text: "Delete", icon: MynaIcons.trash, destructive: true },
+        { id: "archive", text: "Archive", disabled: true }
+    ];
+    function start-loading() { root.demo-progress = 0; root.demo-loading = true; progress-timer.start(); }
+    progress-timer := Timer {
+        interval: 70ms; running: false;
+        triggered => { root.demo-progress = min(100, root.demo-progress + 4); if root.demo-progress >= 100 { self.stop(); root.demo-loading = false; } }
+    }
     private property <bool> info-alert-visible: true;
     private property <bool> simulated-alert-visible: false;
     private property <int> simulated-alert-index: -1;
     private property <float> alert-reveal: root.simulated-alert-visible ? 1 : 0;
-    private property <length> column-width: (root.width - 120px) / 3;
+    private property <bool> show-phone: root.width >= 1360px && root.height >= 680px;
+    private property <length> preview-width: root.show-phone ? 400px : 0px;
+    private property <length> catalogue-width: root.width - root.preview-width;
+    private property <length> column-width: (root.catalogue-width - 120px) / 3;
     private property <int> modal-example: 0;
     private property <bool> small-modal: false;
     private property <image> empty-icon;
-    private property <int> icon-columns: max(1, floor((root.width - 80px) / 120px));
+    private property <int> icon-columns: max(1, floor((root.catalogue-width - 80px) / 120px));
     private property <MynaIcon> selected-icon: { name: "home", source: MynaIcons.home };
     private property <[[{ text: string, kind: ButtonKind, icon: image }]]> button-examples: [
         [
@@ -61,7 +394,7 @@ export component AppWindow inherits Window {
 
     private property <[{ title: string, language: string, code: string }]> code-examples: [
         { title: "main.rs", language: "rust", code: "fn main() -> Result<(), slint::PlatformError> {\n    let window = AppWindow::new()?;\n    window.on_save(|| {\n        println!(\"Changes saved\");\n    });\n    window.run()\n}" },
-        { title: "app.slint", language: "slint", code: "import { SwagButton } from \"swag.slint\";\n\nexport component AppWindow inherits Window {\n    width: 480px;\n    height: 320px;\n\n    SwagButton {\n        text: \"Save changes\";\n        kind: success;\n    }\n}" },
+        { title: "app.slint", language: "slint", code: "import { SwagButton } from \"@swagui\";\n\nexport component AppWindow inherits Window {\n    width: 480px;\n    height: 320px;\n\n    SwagButton {\n        text: \"Save changes\";\n        kind: success;\n    }\n}" },
         { title: "config.json", language: "json", code: "{\n    \"name\": \"SwagUI\",\n    \"theme\": \"dark\",\n    \"version\": 2,\n    \"autosave\": true,\n    \"components\": [\"Buttons\", \"Alerts\", \"Code\"]\n}" },
         { title: "styles.css", language: "css", code: ".button:hover {\n    color: #ffffff;\n    background-color: #2563eb;\n    padding: 12px 20px;\n    border-radius: 12px;\n    transition: background 160ms;\n}" },
         { title: "index.html", language: "html", code: "<section class=\"project\">\n    <h1>SwagUI</h1>\n    <button type=\"button\" data-action=\"save\">\n        Save changes\n    </button>\n</section>" },
@@ -82,7 +415,25 @@ export component AppWindow inherits Window {
         }
     }
 
+    if root.show-phone: Rectangle {
+        x: root.catalogue-width;
+        y: 0px;
+        width: root.preview-width;
+        height: root.height;
+        Rectangle { x: 0px; width: 1px; height: parent.height; background: #252428; }
+        PhonePreview {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 344px;
+            height: min(740px, parent.height - 56px);
+            enabled: root.controls-enabled && !modal.open;
+        }
+    }
+
     ScrollView {
+        x: 0px;
+        width: root.catalogue-width;
+        height: root.height;
         horizontal-scrollbar-policy: always-off;
         vertical-scrollbar-policy: as-needed;
         content-width: self.visible-width;
@@ -124,6 +475,7 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     alignment: space-between;
                     SectionTitle { text: "Buttons"; }
+                    SwagButton { text: SwagTheme.light ? "Dark theme" : "Light theme"; tooltip: SwagTheme.light ? "Dark theme" : "Light theme"; icon: SwagTheme.light ? MynaIcons.moon : MynaIcons.sun; compact: true; kind: ghost; size: small; clicked => { SwagTheme.light = !SwagTheme.light; } }
                     HorizontalLayout {
                         spacing: 16px;
                         Caption { text: root.last-action; vertical-alignment: center; }
@@ -277,6 +629,16 @@ export component AppWindow inherits Window {
 
             VerticalLayout {
                 spacing: 16px;
+                SectionTitle { text: "Liquid tabs"; }
+                liquid-tabs {
+                    tabs: ["Overview", "Activity", "Settings"];
+                    current-index: 1;
+                    enabled: root.controls-enabled;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
                 SectionTitle { text: "Inputs"; }
 
                 HorizontalLayout {
@@ -395,10 +757,10 @@ export component AppWindow inherits Window {
                         enabled: root.controls-enabled;
                     }
                 }
-                if file-picker.files.length > 0: Caption { text: FileLogic.label(file-picker.files); }
-                SwagDropZone {
+                if file-picker.files.length > 0: Caption { text: file-picker.selection-label; }
+                file-drop := SwagDropZone {
                     enabled: root.controls-enabled && !modal.open;
-                    files-selected(paths) => { root.last-action = FileLogic.label(paths); }
+                    files-selected(paths) => { root.last-action = file-drop.selection-label; }
                 }
             }
 
@@ -427,7 +789,205 @@ export component AppWindow inherits Window {
                 }
             }
 
+            VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: "Switchers"; }
+                HorizontalLayout {
+                    spacing: 24px;
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Caption { text: "HyperOS"; }
+                        mi-switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                        mi-switcher { text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
+                        mi-switcher { text: "Disabled"; checked: true; enabled: false; }
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Caption { text: "Android"; }
+                        android-switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                        android-switcher { text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
+                        android-switcher { text: "Disabled"; checked: true; enabled: false; }
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Caption { text: "iOS"; }
+                        ios-switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                        ios-switcher { text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
+                        ios-switcher { text: "Disabled"; checked: true; enabled: false; }
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Caption { text: "Swag"; }
+                        switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                        switcher { text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
+                        switcher { text: "Disabled"; checked: true; enabled: false; }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    Caption { text: "Liquid"; }
+                    HorizontalLayout {
+                        spacing: 24px;
+                        alignment: start;
+                        liquid-switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                        liquid-switcher { text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
+                        liquid-switcher { text: "Disabled"; checked: true; enabled: false; }
+                    }
+                }
+            }
+
             Rectangle { height: 1px; background: #222020; }
+
+
+            VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: "Sliders and numbers"; }
+                HorizontalLayout {
+                    spacing: 20px;
+                    VerticalLayout {
+                        width: root.column-width; spacing: 8px;
+                        HorizontalLayout { Caption { text: "Slider"; horizontal-stretch: 1; } Caption { text: "\{round(volume-slider.value)}%"; } }
+                        volume-slider := SwagSlider { value: 38; label: "Volume"; enabled: root.controls-enabled; }
+                    }
+                    VerticalLayout {
+                        width: root.column-width; spacing: 8px;
+                        HorizontalLayout { Caption { text: "Liquid slider"; horizontal-stretch: 1; } Caption { text: "\{round(liquid-level.value)}%"; } }
+                        liquid-level := liquid-slider { value: 65; step: 0; label: "Brightness"; enabled: root.controls-enabled; }
+                    }
+                    VerticalLayout {
+                        width: root.column-width; spacing: 8px;
+                        Caption { text: "Number input"; }
+                        SwagNumberInput { minimum: 0; maximum: 100; value: 24; enabled: root.controls-enabled; }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
+                HorizontalLayout {
+                    SectionTitle { text: "Progress and loading"; horizontal-stretch: 1; }
+                    SwagButton { text: "Simulate"; size: small; loading: root.demo-loading; enabled: root.controls-enabled; clicked => { root.start-loading(); } }
+                }
+                HorizontalLayout {
+                    spacing: 20px;
+                    VerticalLayout { width: root.column-width; spacing: 16px; Caption { text: "Determinate"; } SwagProgress { value: root.demo-progress; } Caption { text: "\{root.demo-progress}%"; } }
+                    VerticalLayout { width: root.column-width; spacing: 16px; Caption { text: "Indeterminate"; } SwagProgress { indeterminate: root.demo-loading; value: 0; } Rectangle { height: 24px; SwagSpinner { width: 22px; height: 22px; running: root.demo-loading; } } }
+                    VerticalLayout { width: root.column-width; spacing: 8px; Caption { text: "Loading button"; } SwagButton { text: "Save project"; kind: blue; loading: root.demo-loading; enabled: root.controls-enabled; clicked => { root.start-loading(); } } }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: "Badges and chips"; }
+                HorizontalLayout {
+                    alignment: start; spacing: 10px;
+                    SwagBadge { text: "Draft"; }
+                    SwagBadge { text: "12"; kind: info; }
+                    SwagBadge { text: "Online"; kind: success; }
+                    SwagBadge { text: "Pending"; kind: warning; }
+                    SwagBadge { text: "Error"; kind: danger; }
+                    SwagBadge { text: "Online"; kind: success; dot: true; }
+                }
+                HorizontalLayout {
+                    alignment: start; spacing: 10px;
+                    SwagChip { text: "Design"; selected: true; icon: MynaIcons.swatches; enabled: root.controls-enabled; }
+                    if root.chip-visible: SwagChip { text: "Rust"; dismissible: true; enabled: root.controls-enabled; dismissed => { root.chip-visible = false; } }
+                    SwagChip { text: "Slint"; enabled: root.controls-enabled; }
+                    SwagChip { text: "Disabled"; enabled: false; }
+                    if !root.chip-visible: SwagButton { text: "Restore"; size: small; kind: ghost; clicked => { root.chip-visible = true; } }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: "Menus and overlays"; }
+                HorizontalLayout {
+                    alignment: start; spacing: 12px;
+                    actions-button := SwagButton { text: "Actions"; size: small; icon: MynaIcons.chevron-down; enabled: root.controls-enabled; clicked => { actions-menu.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
+                    palette-button := SwagButton { text: "Palette"; size: small; icon: MynaIcons.swatches; enabled: root.controls-enabled; clicked => { palette-popover.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
+                    SwagButton { text: "Open drawer"; size: small; enabled: root.controls-enabled; clicked => { details-drawer.open = true; } }
+                    SwagButton { text: "Bottom sheet"; size: small; enabled: root.controls-enabled; clicked => { playback-sheet.open = true; } }
+                    SwagButton { text: "Information"; icon: MynaIcons.info-circle; compact: true; kind: ghost; size: small; tooltip: "Project information"; enabled: root.controls-enabled; }
+                }
+                SwagContextMenu {
+                    height: 76px; items: root.action-items; enabled: root.controls-enabled;
+                    triggered(index, id) => { root.last-action = id; }
+                    Rectangle {
+                        border-radius: SwagTheme.radius; border-width: 1px; border-color: SwagTheme.border; background: SwagTheme.surface;
+                        HorizontalLayout {
+                            padding: 16px; spacing: 12px;
+                            Image { source: MynaIcons.folder; width: 24px; height: 24px; colorize: SwagTheme.secondary; }
+                            Text { text: "Workspace"; color: SwagTheme.foreground; font-size: 15px; vertical-alignment: center; horizontal-stretch: 1; }
+                            SwagBadge { text: "Context menu"; }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: "Lists and tables"; }
+                HorizontalLayout {
+                    spacing: 20px;
+                    SwagList {
+                        width: root.column-width; height: 260px; enabled: root.controls-enabled;
+                        items: [
+                            { id: "swagui", title: "SwagUI", description: "Component library", icon: MynaIcons.folder, meta: "Rust" },
+                            { id: "home", title: "Swag Home", description: "Device dashboard", icon: MynaIcons.home, meta: "App" },
+                            { id: "docs", title: "Documentation", description: "API and examples", icon: MynaIcons.file-text, meta: "MD" },
+                            { id: "archive", title: "Archive", description: "Read only", icon: MynaIcons.archive, disabled: true }
+                        ];
+                        selected(index, id) => { root.last-action = id; }
+                        activated(index, id) => { details-drawer.open = true; }
+                    }
+                    SwagTable {
+                        width: root.column-width * 2 + 20px; height: 260px; enabled: root.controls-enabled;
+                        columns: ["Project", "Language", "Stars"];
+                        rows: [
+                            { id: "swagui", cells: ["SwagUI", "Rust", "120"] },
+                            { id: "home", cells: ["Swag Home", "Slint", "24"] },
+                            { id: "icons", cells: ["Myna UI", "SVG", "160"] },
+                            { id: "onest", cells: ["Onest", "Font", "8"] },
+                            { id: "docs", cells: ["Documentation", "Markdown", "42"] },
+                            { id: "preview", cells: ["Preview", "Rust", "12"] }
+                        ];
+                        selected(index, id) => { root.last-action = id; }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: "Tree and pickers"; }
+                HorizontalLayout {
+                    spacing: 20px;
+                    SwagTreeView {
+                        width: root.column-width * 2 + 20px; height: 260px; enabled: root.controls-enabled;
+                        expanded-ids: ["project", "src"];
+                        nodes: [
+                            { id: "project", title: "SwagUI", icon: MynaIcons.folder },
+                            { id: "src", parent-id: "project", title: "src" },
+                            { id: "lib", parent-id: "src", title: "lib.rs" },
+                            { id: "ui", parent-id: "project", title: "ui" },
+                            { id: "components", parent-id: "ui", title: "swag.slint" },
+                            { id: "icons", parent-id: "ui", title: "icons.slint" },
+                            { id: "readme", parent-id: "project", title: "README.md" }
+                        ];
+                        selected(id) => { root.last-action = id; }
+                    }
+                    VerticalLayout {
+                        width: root.column-width; alignment: start; spacing: 12px;
+                        Caption { text: "Date picker"; }
+                        SwagDatePicker { enabled: root.controls-enabled; }
+                        Caption { text: "Time picker"; }
+                        SwagTimePicker { minute-step: 5; enabled: root.controls-enabled; }
+                    }
+                }
+            }
 
             HorizontalLayout {
                 spacing: 28px;
@@ -687,15 +1247,15 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     alignment: space-between;
                     SectionTitle { text: "Code"; vertical-alignment: center; }
-                    ScrollView {
+                    code-tabs-scroll := ScrollView {
+                        width: min(1010px, root.catalogue-width - 160px);
                         height: 60px;
-                        min-width: 0px;
                         horizontal-scrollbar-policy: as-needed;
                         vertical-scrollbar-policy: always-off;
                         content-width: max(self.visible-width, 810px);
                         content-height: 48px;
                         code-language := SwagTabs {
-                            width: parent.content-width;
+                            width: code-tabs-scroll.content-width;
                             tabs: ["Rust", "Slint", "JSON", "CSS", "HTML", "JavaScript", "TSX", "C++", "Go"];
                             enabled: root.controls-enabled;
                         }
@@ -806,6 +1366,40 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+
+    actions-menu := SwagMenu { items: root.action-items; triggered(index, id) => { root.last-action = id; } }
+
+    palette-popover := SwagPopover {
+        panel-width: 240px;
+        Text { text: "Accent"; color: SwagTheme.foreground; font-size: 16px; font-weight: 500; }
+        HorizontalLayout {
+            spacing: 12px; alignment: start;
+            for swatch in [{ title: "Blue", tint: #2563eb }, { title: "Violet", tint: #8864ee }, { title: "Green", tint: #248a55 }, { title: "Rose", tint: #d84d72 }]: SwagButton {
+                text: swatch.title; compact: true; kind: ghost; stretch: true;
+                width: 36px; height: 36px; border-radius: 18px;
+                background: swatch.tint;
+                clicked => { SwagTheme.accent = swatch.tint; palette-popover.close(); }
+            }
+        }
+    }
+
+    details-drawer := SwagDrawer {
+        title: "Project details";
+        SwagInput { label: "Name"; text: "SwagUI"; }
+        Caption { text: "Due date"; }
+        SwagDatePicker { }
+        SwagCheckBox { text: "Notifications"; checked: true; }
+        SwagButton { text: "Save"; kind: blue; clicked => { root.last-action = "Updated"; details-drawer.close(); } }
+    }
+
+    playback-sheet := SwagBottomSheet {
+        title: "Playback"; panel-extent: 300px;
+        Caption { text: "Volume"; }
+        SwagSlider { value <=> volume-slider.value; label: "Volume"; }
+        SwagCheckBox { text: "Spatial audio"; }
+        SwagButton { text: "Done"; kind: blue; clicked => { playback-sheet.close(); } }
     }
 
     SwagSearchPopup {

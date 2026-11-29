@@ -1,0 +1,550 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+slint::include_modules!();
+
+use slint::Model;
+use slint::winit_030::{
+    CustomApplicationHandler, EventResult, WinitWindowAccessor,
+    winit::{
+        event::WindowEvent,
+        event_loop::{ActiveEventLoop, ControlFlow},
+        window::{Window, WindowId},
+    },
+};
+use swag_ui::{MynaIcon, MynaIcons};
+
+const TARGET_FPS: u32 = 144;
+
+struct FramePacer {
+    window: std::rc::Rc<std::cell::RefCell<Option<slint::Weak<AppWindow>>>>,
+    next_frame: std::time::Instant,
+    pending_redraw: bool,
+    occluded: bool,
+}
+
+impl CustomApplicationHandler for FramePacer {
+    fn window_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        _winit_window: Option<&Window>,
+        _slint_window: Option<&slint::Window>,
+        event: &WindowEvent,
+    ) -> EventResult {
+        let Some(window) = self.window.borrow().as_ref().and_then(slint::Weak::upgrade) else {
+            return EventResult::Propagate;
+        };
+        if window.window().with_winit_window(|native| native.id()) != Some(window_id) {
+            return EventResult::Propagate;
+        }
+        match event {
+            WindowEvent::Occluded(occluded) => self.occluded = *occluded,
+            WindowEvent::RedrawRequested => {
+                let now = std::time::Instant::now();
+                if now < self.next_frame {
+                    self.pending_redraw = true;
+                    return EventResult::PreventDefault;
+                }
+                let interval = std::time::Duration::from_secs_f64(1.0 / TARGET_FPS as f64);
+                self.next_frame += interval;
+                if self.next_frame <= now {
+                    self.next_frame = now + interval;
+                }
+                self.pending_redraw = false;
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) -> EventResult {
+        let Some(window) = self.window.borrow().as_ref().and_then(slint::Weak::upgrade) else {
+            return EventResult::Propagate;
+        };
+        let visible = window.window().with_winit_window(|native| {
+            native.is_visible() != Some(false) && native.is_minimized() != Some(true)
+        }) == Some(true);
+        if self.occluded || !visible {
+            self.pending_redraw = false;
+            return EventResult::Propagate;
+        }
+        if !self.pending_redraw && !window.window().has_active_animations() {
+            return EventResult::Propagate;
+        }
+        let now = std::time::Instant::now();
+        let mut wake = self.next_frame;
+        if now >= wake {
+            window.window().with_winit_window(Window::request_redraw);
+            wake = now + std::time::Duration::from_secs_f64(1.0 / TARGET_FPS as f64);
+        }
+        if let Some(timer) = slint::platform::duration_until_next_timer_update() {
+            wake = wake.min(now + timer);
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(wake));
+        EventResult::Propagate
+    }
+}
+
+fn search_suggestions(query: &str) -> Vec<slint::SharedString> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Vec::new();
+    }
+
+    [
+        "Solid button",
+        "Soft button",
+        "Muted button",
+        "Glass button",
+        "Success button",
+        "Danger button",
+        "Blue button",
+        "Icon button",
+        "Small icons",
+        "Alerts",
+        "Code block",
+        "Select",
+        "Multi-select",
+        "Checkboxes",
+        "Radio buttons",
+        "Password input",
+        "File picker",
+        "Drag and drop",
+        "Small buttons",
+        "Rounded buttons",
+        "Tabs",
+        "Animated tabs",
+        "Text input",
+        "Textarea",
+        "Key code input",
+        "Masked phone input",
+        "Slider",
+        "Liquid slider",
+        "Number input",
+        "Progress and loading",
+        "Spinner",
+        "Tooltip",
+        "Badges and chips",
+        "Menus and overlays",
+        "Context menu",
+        "Popover",
+        "Drawer",
+        "Bottom sheet",
+        "Lists and tables",
+        "TreeView",
+        "Date picker",
+        "Time picker",
+        "MynaUI icons",
+        "Default modal",
+        "Confirmation modal",
+        "Danger modal",
+    ]
+    .into_iter()
+    .filter(|item| item.to_lowercase().contains(&query))
+    .map(slint::SharedString::from)
+    .collect()
+}
+
+fn filter_icons(icons: &[MynaIcon], query: &str) -> Vec<MynaIcon> {
+    let query = query.trim().to_lowercase();
+    icons
+        .iter()
+        .filter(|icon| icon.name.to_lowercase().contains(&query))
+        .cloned()
+        .collect()
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    let paced_window = std::rc::Rc::new(std::cell::RefCell::new(None));
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .with_winit_custom_application_handler(FramePacer {
+            window: paced_window.clone(),
+            next_frame: std::time::Instant::now(),
+            pending_redraw: false,
+            occluded: false,
+        })
+        .select()?;
+    let window = AppWindow::new()?;
+    *paced_window.borrow_mut() = Some(window.as_weak());
+    let weak_window = window.as_weak();
+    window.on_search_edited(move |query| {
+        if let Some(window) = weak_window.upgrade() {
+            window.set_search_suggestions(
+                std::rc::Rc::new(slint::VecModel::from(search_suggestions(&query))).into(),
+            );
+        }
+    });
+    let icons: Vec<MynaIcon> = window.global::<MynaIcons>().get_all().iter().collect();
+    window.set_icon_items(std::rc::Rc::new(slint::VecModel::from(icons.clone())).into());
+    let icons_window = window.as_weak();
+    window.on_icon_search_edited(move |query| {
+        if let Some(window) = icons_window.upgrade() {
+            window.set_icon_items(
+                std::rc::Rc::new(slint::VecModel::from(filter_icons(&icons, &query))).into(),
+            );
+        }
+    });
+    window.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MynaIcon, filter_icons, search_suggestions};
+
+    mod widget_probe {
+        include!(concat!(env!("OUT_DIR"), "/widget-probe.rs"));
+    }
+
+    #[test]
+    fn widgets_handle_pointer_keyboard_popups_and_themes() {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{Key, PointerEventButton, WindowAdapter, WindowEvent};
+        use slint::{ComponentHandle, Model};
+        use std::{cell::Cell, rc::Rc, time::Duration};
+
+        struct TestPlatform {
+            adapter: Rc<MinimalSoftwareWindow>,
+            time: Rc<Cell<Duration>>,
+        }
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.adapter.clone())
+            }
+            fn duration_since_start(&self) -> Duration {
+                self.time.get()
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let time = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(TestPlatform {
+            adapter: adapter.clone(),
+            time: time.clone(),
+        }))
+        .unwrap();
+        let window = widget_probe::WidgetProbe::new().unwrap();
+        adapter.set_size(slint::PhysicalSize::new(1000, 900));
+        window.show().unwrap();
+        let capture = |name: &str| {
+            slint::platform::update_timers_and_animations();
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(1000, 900);
+            adapter.window().request_redraw();
+            adapter.draw_if_needed(|renderer| {
+                renderer.render(pixels.make_mut_slice(), 1000);
+            });
+            if !name.is_empty() {
+                if let Some(directory) = std::env::var_os("SWAG_UI_SNAPSHOT_DIR") {
+                    std::fs::create_dir_all(&directory).unwrap();
+                    image::save_buffer(
+                        std::path::PathBuf::from(directory).join(format!("{name}.png")),
+                        pixels.as_bytes(),
+                        1000,
+                        900,
+                        image::ColorType::Rgb8,
+                    )
+                    .unwrap();
+                }
+            }
+            pixels
+        };
+        let settle = || {
+            capture("");
+            time.set(time.get() + Duration::from_millis(400));
+            capture("");
+        };
+        let pointer = |x, y| slint::LogicalPosition::new(x, y);
+        let move_to = |x, y| {
+            adapter.window().dispatch_event(WindowEvent::PointerMoved {
+                position: pointer(x, y),
+            })
+        };
+        let press = |x, y, button| {
+            move_to(x, y);
+            adapter
+                .window()
+                .dispatch_event(WindowEvent::PointerPressed {
+                    position: pointer(x, y),
+                    button,
+                });
+        };
+        let release = |x, y, button| {
+            adapter
+                .window()
+                .dispatch_event(WindowEvent::PointerReleased {
+                    position: pointer(x, y),
+                    button,
+                })
+        };
+        let click = |x, y| {
+            press(x, y, PointerEventButton::Left);
+            release(x, y, PointerEventButton::Left);
+        };
+        let key = |key: Key| {
+            let text: slint::SharedString = key.into();
+            adapter
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            adapter
+                .window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+        };
+
+        settle();
+        capture("widgets-dark");
+        click(100.0, 44.0);
+        assert_eq!(window.get_button_clicks(), 1);
+        window.set_loading(true);
+        capture("widgets-loading");
+        click(100.0, 44.0);
+        assert_eq!(window.get_button_clicks(), 1);
+        window.set_loading(false);
+        settle();
+        press(370.0, 40.0, PointerEventButton::Left);
+        move_to(400.0, 40.0);
+        assert!(window.get_slider_dragging());
+        assert_eq!(window.get_slider_value(), 61.0);
+        assert!(window.get_slider_edits() > 0);
+        move_to(950.0, 40.0);
+        release(950.0, 40.0, PointerEventButton::Left);
+        assert_eq!(window.get_slider_value(), 100.0);
+        assert_eq!(window.get_slider_accepts(), 1);
+        assert!(!window.get_slider_dragging());
+        key(Key::Home);
+        assert_eq!(window.get_slider_value(), 0.0);
+        window.set_slider_enabled(false);
+        click(420.0, 40.0);
+        assert_eq!(window.get_slider_value(), 0.0);
+        window.set_slider_enabled(true);
+        press(700.0, 40.0, PointerEventButton::Left);
+        move_to(730.0, 90.0);
+        assert!(window.get_liquid_dragging());
+        assert!((window.get_liquid_value() - 61.02941).abs() < 0.01);
+        capture("widgets-liquid");
+        release(730.0, 90.0, PointerEventButton::Left);
+        assert!(!window.get_liquid_dragging());
+        settle();
+
+        window.invoke_increment_number();
+        assert_eq!(window.get_number_value(), 2.0);
+        window.set_number_value(10.0);
+        window.invoke_increment_number();
+        assert_eq!(window.get_number_value(), 10.0);
+        window.invoke_decrement_number();
+        assert_eq!(window.get_number_value(), 9.5);
+        click(45.0, 192.0);
+        assert!(window.get_chip_selected());
+        click(100.0, 310.0);
+        assert_eq!(window.get_list_selection(), 0);
+        key(Key::DownArrow);
+        assert_eq!(window.get_list_selection(), 2);
+        window.invoke_sort_table(1, true);
+        capture("");
+        click(400.0, 340.0);
+        assert_eq!(window.get_table_selection(), 1);
+        key(Key::DownArrow);
+        assert_eq!(window.get_table_selection(), 0);
+        assert_eq!(window.get_tree_count(), 3);
+        window.invoke_collapse_tree();
+        assert_eq!(window.get_tree_count(), 2);
+        window.invoke_expand_tree();
+        assert_eq!(window.get_tree_count(), 3);
+        click(810.0, 340.0);
+        assert_eq!(window.get_tree_selection(), "child");
+        key(Key::LeftArrow);
+        assert_eq!(window.get_tree_selection(), "root");
+        key(Key::LeftArrow);
+        assert_eq!(window.get_tree_count(), 2);
+        key(Key::RightArrow);
+        assert_eq!(window.get_tree_count(), 3);
+
+        window.invoke_show_date();
+        assert!(window.get_date_open());
+        capture("widgets-calendar");
+        window.invoke_choose_date(swag_ui::SwagDate {
+            year: 2023,
+            month: 2,
+            day: 28,
+        });
+        assert!(window.get_date_open());
+        key(Key::RightArrow);
+        key(Key::Return);
+        assert!(!window.get_date_open());
+        assert_eq!(
+            window.get_date_value(),
+            swag_ui::SwagDate {
+                year: 2024,
+                month: 2,
+                day: 29
+            }
+        );
+        window.invoke_show_time();
+        assert!(window.get_time_open());
+        capture("widgets-time");
+        window.invoke_confirm_time();
+        assert!(!window.get_time_open());
+        assert_eq!(
+            window.get_time_value(),
+            swag_ui::SwagTime {
+                hour: 10,
+                minute: 30
+            }
+        );
+        window.invoke_show_menu();
+        assert!(window.get_menu_open());
+        capture("widgets-menu");
+        key(Key::DownArrow);
+        key(Key::Return);
+        assert_eq!(window.get_menu_action(), "remove");
+        assert!(!window.get_menu_open());
+        click(120.0, 550.0);
+        assert_eq!(window.get_context_clicks(), 1);
+        press(120.0, 550.0, PointerEventButton::Right);
+        release(120.0, 550.0, PointerEventButton::Right);
+        capture("widgets-context-menu");
+        key(Key::DownArrow);
+        key(Key::Return);
+        assert_eq!(window.get_context_action(), "open");
+        window.invoke_show_popover();
+        assert!(window.get_popover_open());
+        capture("widgets-popover");
+        click(900.0, 850.0);
+        assert!(!window.get_popover_open());
+        window.set_drawer_open(true);
+        settle();
+        capture("widgets-drawer");
+        key(Key::Escape);
+        assert!(!window.get_drawer_open());
+        settle();
+        window.set_sheet_open(true);
+        settle();
+        capture("widgets-sheet");
+        click(900.0, 100.0);
+        assert!(!window.get_sheet_open());
+        settle();
+
+        let large = (0..10000)
+            .map(|index| swag_ui::SwagTableRow {
+                id: index.to_string().into(),
+                cells: Rc::new(slint::VecModel::from(vec![
+                    format!("Row {index}").into(),
+                    index.to_string().into(),
+                ]))
+                .into(),
+            })
+            .collect::<Vec<_>>();
+        window.set_table_rows(Rc::new(slint::VecModel::from(large)).into());
+        window.invoke_sort_table(1, false);
+        capture("");
+        click(400.0, 340.0);
+        assert_eq!(window.get_table_selection(), 9999);
+        window.global::<swag_ui::SwagTheme>().set_light(true);
+        window
+            .global::<swag_ui::SwagTheme>()
+            .set_accent(slint::Color::from_rgb_u8(136, 100, 238));
+        window
+            .global::<swag_ui::SwagTheme>()
+            .set_control_radius(10.0);
+        settle();
+        let light = capture("widgets-light");
+        assert!(light.as_slice()[850 * 1000 + 900].r > 200);
+        assert_eq!(window.get_table_rows().row_count(), 10000);
+        move_to(980.0, 850.0);
+        settle();
+        assert!(!window.window().has_active_animations());
+        window.hide().unwrap();
+    }
+
+    #[test]
+    fn library_services_are_ready_without_application_setup() {
+        use slint::ComponentHandle;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use std::rc::Rc;
+
+        struct TestPlatform {
+            adapter: Rc<MinimalSoftwareWindow>,
+            creations: Rc<std::cell::Cell<usize>>,
+        }
+
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(
+                &self,
+            ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+                self.creations.set(self.creations.get() + 1);
+                Ok(self.adapter.clone())
+            }
+        }
+
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let creations = Rc::new(std::cell::Cell::new(0));
+        slint::platform::set_platform(Box::new(TestPlatform {
+            adapter: adapter.clone(),
+            creations: creations.clone(),
+        }))
+        .unwrap();
+        let window = super::AppWindow::new().unwrap();
+        assert!(window.global::<swag_ui::InputLogic>().get_ready());
+        assert!(window.global::<swag_ui::CodeLogic>().get_ready());
+        let styled = window
+            .global::<swag_ui::CodeLogic>()
+            .invoke_highlight("fn main() {}".into(), "rust".into());
+        assert_ne!(styled, slint::StyledText::from_plain_text("fn main() {}"));
+        let files = Rc::new(slint::VecModel::from(vec![slint::SharedString::from(
+            "/tmp/report.pdf",
+        )]))
+        .into();
+        assert_eq!(
+            window.global::<swag_ui::FileLogic>().invoke_label(files),
+            "report.pdf"
+        );
+        adapter.set_size(slint::PhysicalSize::new(1280, 900));
+        window.show().unwrap();
+        let previous_creations = creations.get();
+        slint::platform::update_timers_and_animations();
+        assert_eq!(creations.get(), previous_creations);
+        let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(1280, 900);
+        adapter.draw_if_needed(|renderer| {
+            renderer.render(pixels.make_mut_slice(), 1280);
+        });
+        assert!(
+            pixels
+                .as_slice()
+                .iter()
+                .any(|pixel| pixel.b > 150 && pixel.b > pixel.r.saturating_add(70))
+        );
+        window.hide().unwrap();
+    }
+
+    #[test]
+    fn icon_search_matches_names_and_solid_variants_without_case_sensitivity() {
+        let icons: Vec<MynaIcon> = ["arrow-left", "home", "home-solid"]
+            .into_iter()
+            .map(|name| MynaIcon {
+                name: name.into(),
+                source: slint::Image::default(),
+            })
+            .collect();
+        assert_eq!(filter_icons(&icons, " HOME ").len(), 2);
+        assert_eq!(filter_icons(&icons, "solid")[0].name, "home-solid");
+        assert_eq!(filter_icons(&icons, "").len(), 3);
+        assert!(filter_icons(&icons, "missing").is_empty());
+    }
+
+    #[test]
+    fn search_matches_case_insensitively_and_ignores_surrounding_spaces() {
+        assert_eq!(search_suggestions("  GLASS  "), vec!["Glass button"]);
+        assert_eq!(search_suggestions("mate"), vec!["Animated tabs"]);
+    }
+
+    #[test]
+    fn search_handles_empty_and_missing_queries() {
+        assert!(search_suggestions("   ").is_empty());
+        assert!(search_suggestions("missing").is_empty());
+    }
+
+    #[test]
+    fn search_returns_all_matches_for_scrolling() {
+        let results = search_suggestions("button");
+        assert_eq!(results.len(), 11);
+        assert!(results.iter().any(|item| item == "Icon button"));
+    }
+}

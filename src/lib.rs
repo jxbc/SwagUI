@@ -1,8 +1,351 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 slint::include_modules!();
 
+#[cfg(feature = "files")]
+use slint::Global;
 use slint::Model;
+
+fn initialize_globals<F>(globals: &std::rc::Rc<swaguiSharedGlobals>, window: F)
+where
+    F: Fn() -> Option<std::rc::Rc<dyn slint::platform::WindowAdapter>> + 'static,
+{
+    initialize_widgets(&WidgetLogic(
+        globals.global_WidgetLogic.clone(),
+        Default::default(),
+    ));
+    initialize_input(&InputLogic(
+        globals.global_InputLogic.clone(),
+        Default::default(),
+    ));
+    initialize_code(&CodeLogic(
+        globals.global_CodeLogic.clone(),
+        Default::default(),
+    ));
+    #[cfg(feature = "files")]
+    initialize_files(
+        &FileLogic(globals.global_FileLogic.clone(), Default::default()),
+        std::rc::Rc::new(window),
+    );
+    #[cfg(not(feature = "files"))]
+    let _ = window;
+}
+
+fn widget_model<T: Clone + 'static>(values: Vec<T>) -> slint::ModelRc<T> {
+    std::rc::Rc::new(slint::VecModel::from(values)).into()
+}
+
+fn normalized_number(value: f32, minimum: f32, maximum: f32, step: f32) -> f32 {
+    let minimum = if minimum.is_finite() { minimum } else { 0.0 };
+    let maximum = if maximum.is_finite() {
+        maximum.max(minimum)
+    } else {
+        minimum
+    };
+    let value = if value.is_finite() { value } else { minimum };
+    let value = if step.is_finite() && step > 0.0 {
+        minimum as f64 + ((value as f64 - minimum as f64) / step as f64).round() * step as f64
+    } else {
+        value as f64
+    };
+    (value as f32).clamp(minimum, maximum)
+}
+
+fn next_selectable(
+    length: usize,
+    current: i32,
+    direction: i32,
+    allowed: impl Fn(usize) -> bool,
+) -> i32 {
+    if length == 0 {
+        return -1;
+    }
+    let step = if direction < 0 { -1 } else { 1 };
+    let mut index = if current < 0 {
+        if step > 0 { -1 } else { 0 }
+    } else {
+        current.min(length as i32)
+    };
+    for _ in 0..length {
+        index = (index + step).rem_euclid(length as i32);
+        if allowed(index as usize) {
+            return index;
+        }
+    }
+    -1
+}
+
+fn table_order(rows: &slint::ModelRc<SwagTableRow>, column: i32, ascending: bool) -> Vec<i32> {
+    let mut order: Vec<i32> = (0..rows.row_count() as i32).collect();
+    if column < 0 {
+        return order;
+    }
+    let values: Vec<(Option<f64>, String)> = rows
+        .iter()
+        .map(|row| {
+            let text = row.cells.row_data(column as usize).unwrap_or_default();
+            let number = text
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite());
+            (number, text.to_lowercase())
+        })
+        .collect();
+    order.sort_by(|left, right| {
+        let left = &values[*left as usize];
+        let right = &values[*right as usize];
+        let comparison = match (left.0, right.0) {
+            (Some(left), Some(right)) => left.total_cmp(&right),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => left.1.cmp(&right.1),
+        };
+        if ascending {
+            comparison
+        } else {
+            comparison.reverse()
+        }
+    });
+    order
+}
+
+fn tree_rows(
+    nodes: &slint::ModelRc<SwagTreeNode>,
+    expanded: &[slint::SharedString],
+) -> Vec<SwagTreeRow> {
+    let nodes: Vec<SwagTreeNode> = nodes.iter().collect();
+    let mut ids = std::collections::HashMap::new();
+    for (index, node) in nodes.iter().enumerate() {
+        ids.entry(node.id.as_str()).or_insert(index);
+    }
+    let mut children = vec![Vec::new(); nodes.len()];
+    let mut roots = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        if let Some(parent) = ids
+            .get(node.parent_id.as_str())
+            .copied()
+            .filter(|parent| *parent != index && !node.parent_id.is_empty())
+        {
+            children[parent].push(index);
+        } else {
+            roots.push(index);
+        }
+    }
+    let expanded: std::collections::HashSet<&str> = expanded.iter().map(|id| id.as_str()).collect();
+    let mut visited = vec![false; nodes.len()];
+    let mut output = Vec::new();
+    for root in roots.into_iter().chain(0..nodes.len()) {
+        let mut stack = vec![(root, 0, true)];
+        while let Some((index, depth, visible)) = stack.pop() {
+            if visited[index] {
+                continue;
+            }
+            visited[index] = true;
+            let open = expanded.contains(nodes[index].id.as_str());
+            if visible {
+                output.push(SwagTreeRow {
+                    node: nodes[index].clone(),
+                    source_index: index as i32,
+                    depth,
+                    has_children: !children[index].is_empty(),
+                    expanded: open,
+                });
+            }
+            for child in children[index].iter().rev() {
+                stack.push((*child, depth + 1, visible && open));
+            }
+        }
+    }
+    output
+}
+
+fn normalized_date(date: SwagDate) -> chrono::NaiveDate {
+    let year = date.year.clamp(1, 9999);
+    let month = date.month.clamp(1, 12) as u32;
+    let mut day = date.day.clamp(1, 31) as u32;
+    loop {
+        if let Some(date) = chrono::NaiveDate::from_ymd_opt(year, month, day) {
+            return date;
+        }
+        day -= 1;
+    }
+}
+
+fn public_date(date: chrono::NaiveDate) -> SwagDate {
+    use chrono::Datelike;
+    SwagDate {
+        year: date.year(),
+        month: date.month() as i32,
+        day: date.day() as i32,
+    }
+}
+
+fn bounded_date(date: SwagDate, minimum: SwagDate, maximum: SwagDate) -> SwagDate {
+    let minimum = normalized_date(minimum);
+    let maximum = normalized_date(maximum).max(minimum);
+    public_date(normalized_date(date).clamp(minimum, maximum))
+}
+
+fn calendar_days(year: i32, month: i32) -> Vec<SwagCalendarDay> {
+    use chrono::Datelike;
+    let first = normalized_date(SwagDate {
+        year,
+        month,
+        day: 1,
+    });
+    let start = first - chrono::Duration::days(first.weekday().num_days_from_monday() as i64);
+    (0..42)
+        .map(|offset| {
+            let date = start + chrono::Duration::days(offset);
+            SwagCalendarDay {
+                date: public_date(date),
+                in_month: date.month() == first.month(),
+            }
+        })
+        .collect()
+}
+
+fn shift_date(date: SwagDate, delta: i32) -> SwagDate {
+    use chrono::Datelike;
+    let minimum = chrono::NaiveDate::from_ymd_opt(1, 1, 1)
+        .unwrap()
+        .num_days_from_ce() as i64;
+    let maximum = chrono::NaiveDate::from_ymd_opt(9999, 12, 31)
+        .unwrap()
+        .num_days_from_ce() as i64;
+    let day =
+        (normalized_date(date).num_days_from_ce() as i64 + delta as i64).clamp(minimum, maximum);
+    public_date(chrono::NaiveDate::from_num_days_from_ce_opt(day as i32).unwrap())
+}
+
+fn initialize_widgets(logic: &WidgetLogic<'_>) {
+    use chrono::{Datelike, Timelike};
+    logic.on_bound_date(bounded_date);
+    logic.on_menu_order(|items| {
+        widget_model(
+            items
+                .iter()
+                .enumerate()
+                .filter_map(|(index, item)| (!item.separator).then_some(index as i32))
+                .collect(),
+        )
+    });
+    logic.on_parse_number(|text, fallback, minimum, maximum, step| {
+        let value = text
+            .trim()
+            .replace(',', ".")
+            .parse::<f32>()
+            .ok()
+            .filter(|value| value.is_finite())
+            .unwrap_or(fallback);
+        normalized_number(value, minimum, maximum, step)
+    });
+    logic.on_number_label(|value, precision| {
+        format!(
+            "{:.precision$}",
+            if value.is_finite() { value } else { 0.0 },
+            precision = precision.clamp(0, 8) as usize
+        )
+        .into()
+    });
+    logic.on_next_menu(|items, index, direction| {
+        next_selectable(items.row_count(), index, direction, |index| {
+            items
+                .row_data(index)
+                .is_some_and(|item| !item.disabled && !item.separator)
+        })
+    });
+    logic.on_menu_height(|items| {
+        12.0 + items
+            .iter()
+            .map(|item| if item.separator { 9.0 } else { 40.0 })
+            .sum::<f32>()
+    });
+    logic.on_next_list(|items, index, direction| {
+        next_selectable(items.row_count(), index, direction, |index| {
+            items.row_data(index).is_some_and(|item| !item.disabled)
+        })
+    });
+    logic.on_next_tree(|items, index, direction| {
+        next_selectable(items.row_count(), index, direction, |index| {
+            items
+                .row_data(index)
+                .is_some_and(|item| !item.node.disabled)
+        })
+    });
+    logic.on_table_order(|rows, column, ascending| {
+        widget_model(table_order(&rows, column, ascending))
+    });
+    logic.on_tree_rows(|nodes, expanded| {
+        widget_model(tree_rows(&nodes, &expanded.iter().collect::<Vec<_>>()))
+    });
+    logic.on_tree_index(|rows, id| {
+        rows.iter()
+            .position(|row| row.node.id == id)
+            .map_or(-1, |index| index as i32)
+    });
+    logic.on_contains_id(|ids, id| ids.iter().any(|value| value == id));
+    logic.on_toggle_id(|ids, id| {
+        let contains = ids.iter().any(|value| value == id);
+        let mut seen = std::collections::HashSet::new();
+        let mut values: Vec<slint::SharedString> = ids
+            .iter()
+            .filter(|value| *value != id && seen.insert(value.clone()))
+            .collect();
+        if !contains {
+            values.push(id);
+        }
+        widget_model(values)
+    });
+    logic.on_today(|| public_date(chrono::Local::now().date_naive()));
+    logic.on_current_time(|| {
+        let now = chrono::Local::now();
+        SwagTime {
+            hour: now.hour() as i32,
+            minute: now.minute() as i32,
+        }
+    });
+    logic.on_calendar(|year, month| widget_model(calendar_days(year, month)));
+    logic.on_normalize_date(|date| public_date(normalized_date(date)));
+    logic.on_date_label(|date| normalized_date(date).format("%d %b %Y").to_string().into());
+    logic.on_month_label(|year, month| {
+        normalized_date(SwagDate {
+            year,
+            month,
+            day: 1,
+        })
+        .format("%B %Y")
+        .to_string()
+        .into()
+    });
+    logic.on_shift_month(|year, month, delta| {
+        let current = normalized_date(SwagDate {
+            year,
+            month,
+            day: 1,
+        });
+        let total = ((current.year() as i64 - 1) * 12 + current.month0() as i64 + delta as i64)
+            .clamp(0, 9999 * 12 - 1);
+        SwagDate {
+            year: (total / 12 + 1) as i32,
+            month: (total % 12 + 1) as i32,
+            day: 1,
+        }
+    });
+    logic.on_shift_day(shift_date);
+    logic.on_date_allowed(|date, minimum, maximum| {
+        chrono::NaiveDate::from_ymd_opt(date.year, date.month as u32, date.day as u32).is_some_and(
+            |date| date >= normalized_date(minimum) && date <= normalized_date(maximum),
+        )
+    });
+    logic.on_time_label(|time| {
+        format!(
+            "{:02}:{:02}",
+            time.hour.clamp(0, 23),
+            time.minute.clamp(0, 59)
+        )
+        .into()
+    });
+}
 
 fn code_character_allowed(character: char, mode: CodeInputMode) -> bool {
     match mode {
@@ -140,8 +483,7 @@ fn edit_mask(mask: &str, previous: &str, candidate: &str, cursor: i32, deletion:
     }
 }
 
-fn initialize_input_logic(window: &AppWindow) {
-    let logic = window.global::<InputLogic>();
+fn initialize_input(logic: &InputLogic<'_>) {
     logic.on_edit_code(|cells, index, inserted, count, mode| {
         let cells: Vec<String> = cells.iter().map(|cell| cell.to_string()).collect();
         edit_code(&cells, index, &inserted, count, mode)
@@ -192,6 +534,7 @@ fn toggle_selection(indices: &[i32], index: i32, count: i32) -> Vec<i32> {
     result
 }
 
+#[cfg(feature = "files")]
 fn file_model(paths: Vec<std::path::PathBuf>) -> slint::ModelRc<slint::SharedString> {
     let mut seen = std::collections::HashSet::new();
     let files: Vec<slint::SharedString> = paths
@@ -202,6 +545,7 @@ fn file_model(paths: Vec<std::path::PathBuf>) -> slint::ModelRc<slint::SharedStr
     std::rc::Rc::new(slint::VecModel::from(files)).into()
 }
 
+#[cfg(feature = "files")]
 fn file_label(files: &slint::ModelRc<slint::SharedString>) -> slint::SharedString {
     match files.row_count() {
         0 => "".into(),
@@ -216,6 +560,7 @@ fn file_label(files: &slint::ModelRc<slint::SharedString>) -> slint::SharedStrin
     }
 }
 
+#[cfg(feature = "files")]
 fn file_drag_position(
     window: &slint::Window,
     fallback: slint::LogicalPosition,
@@ -245,7 +590,15 @@ fn file_drag_position(
     fallback
 }
 
-fn initialize_file_drop(window: &AppWindow) {
+#[cfg(feature = "files")]
+type WindowGetter =
+    std::rc::Rc<dyn Fn() -> Option<std::rc::Rc<dyn slint::platform::WindowAdapter>>>;
+
+#[cfg(feature = "files")]
+fn initialize_file_drop(
+    adapter: &std::rc::Rc<dyn slint::platform::WindowAdapter>,
+    logic: &FileLogic<'_>,
+) {
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 
     struct FileDragState {
@@ -261,17 +614,17 @@ fn initialize_file_drop(window: &AppWindow) {
     }));
     let hover_timer = std::rc::Rc::new(slint::Timer::default());
     let drop_timer = std::rc::Rc::new(slint::Timer::default());
-    let weak_window = window.as_weak();
-    window
+    let weak_adapter = std::rc::Rc::downgrade(adapter);
+    let weak_logic = logic.as_weak();
+    adapter
         .window()
-        .on_winit_window_event(move |native_window, event| {
-            let Some(window) = weak_window.upgrade() else {
+        .on_winit_window_event(move |window, event| {
+            let Some(logic) = weak_logic.upgrade() else {
                 return EventResult::Propagate;
             };
-            let logic = window.global::<FileLogic>();
             match event {
                 WindowEvent::CursorMoved { position, .. } => {
-                    let scale = native_window.scale_factor() as f64;
+                    let scale = window.scale_factor() as f64;
                     let position = slint::LogicalPosition::new(
                         (position.x / scale) as f32,
                         (position.y / scale) as f32,
@@ -283,20 +636,22 @@ fn initialize_file_drop(window: &AppWindow) {
                     }
                 }
                 WindowEvent::HoveredFile(_) => {
-                    let position = file_drag_position(native_window, state.borrow().position);
+                    let position = file_drag_position(window, state.borrow().position);
                     logic.set_drag_x(position.x);
                     logic.set_drag_y(position.y);
                     logic.set_external_drag(true);
-                    let weak_window = window.as_weak();
+                    let weak_adapter = weak_adapter.clone();
+                    let weak_logic = logic.as_weak();
                     let state = state.clone();
                     hover_timer.start(
                         slint::TimerMode::Repeated,
                         std::time::Duration::from_millis(40),
                         move || {
-                            if let Some(window) = weak_window.upgrade() {
+                            if let (Some(adapter), Some(logic)) =
+                                (weak_adapter.upgrade(), weak_logic.upgrade())
+                            {
                                 let position =
-                                    file_drag_position(window.window(), state.borrow().position);
-                                let logic = window.global::<FileLogic>();
+                                    file_drag_position(adapter.window(), state.borrow().position);
                                 logic.set_drag_x(position.x);
                                 logic.set_drag_y(position.y);
                             }
@@ -308,7 +663,7 @@ fn initialize_file_drop(window: &AppWindow) {
                     logic.set_external_drag(false);
                 }
                 WindowEvent::DroppedFile(path) => {
-                    let position = file_drag_position(native_window, state.borrow().position);
+                    let position = file_drag_position(window, state.borrow().position);
                     {
                         let mut state = state.borrow_mut();
                         if state.files.is_empty() {
@@ -319,15 +674,14 @@ fn initialize_file_drop(window: &AppWindow) {
                     hover_timer.stop();
                     logic.set_external_drag(false);
                     let state = state.clone();
-                    let weak_window = window.as_weak();
+                    let weak_logic = logic.as_weak();
                     drop_timer.start(
                         slint::TimerMode::SingleShot,
                         std::time::Duration::from_millis(40),
                         move || {
-                            if let Some(window) = weak_window.upgrade() {
+                            if let Some(logic) = weak_logic.upgrade() {
                                 let mut state = state.borrow_mut();
                                 let paths = std::mem::take(&mut state.files);
-                                let logic = window.global::<FileLogic>();
                                 logic.set_drop_x(state.drop_position.x);
                                 logic.set_drop_y(state.drop_position.y);
                                 logic.set_dropped_files(file_model(paths));
@@ -342,8 +696,8 @@ fn initialize_file_drop(window: &AppWindow) {
         });
 }
 
-fn initialize_file_logic(window: &AppWindow) {
-    let logic = window.global::<FileLogic>();
+#[cfg(feature = "files")]
+fn initialize_files(logic: &FileLogic<'_>, window: WindowGetter) {
     logic.on_has_files(|data| data.has_file_paths());
     logic.on_paths(|data| {
         file_model(
@@ -353,13 +707,27 @@ fn initialize_file_logic(window: &AppWindow) {
         )
     });
     logic.on_label(|files| file_label(&files));
+    let attached = std::rc::Rc::new(std::cell::Cell::new(false));
+    let weak_logic = logic.as_weak();
+    let drag_window = window.clone();
+    logic.on_attach(move || {
+        if attached.replace(true) {
+            return;
+        }
+        let weak_logic = weak_logic.clone();
+        let window = drag_window.clone();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let (Some(adapter), Some(logic)) = (window(), weak_logic.upgrade()) {
+                initialize_file_drop(&adapter, &logic);
+            }
+        });
+    });
     let next_request = std::rc::Rc::new(std::cell::Cell::new(0i32));
-    let weak_window = window.as_weak();
+    let weak_logic = logic.as_weak();
     logic.on_pick(move |multiple| {
-        let Some(window) = weak_window.upgrade() else {
+        let (Some(adapter), Some(logic)) = (window(), weak_logic.upgrade()) else {
             return -1;
         };
-        let logic = window.global::<FileLogic>();
         if logic.get_busy() {
             return -1;
         }
@@ -367,13 +735,13 @@ fn initialize_file_logic(window: &AppWindow) {
         next_request.set(request);
         logic.set_busy(true);
         let dialog = rfd::AsyncFileDialog::new()
-            .set_parent(&window.window().window_handle())
+            .set_parent(&adapter.window().window_handle())
             .set_title(if multiple {
                 "Choose files"
             } else {
                 "Choose file"
             });
-        let weak_window = window.as_weak();
+        let weak_logic = logic.as_weak();
         let task = slint::spawn_local(async move {
             let handles = if multiple {
                 dialog.pick_files().await.unwrap_or_default()
@@ -384,8 +752,7 @@ fn initialize_file_logic(window: &AppWindow) {
                 .into_iter()
                 .map(|file| file.path().to_path_buf())
                 .collect();
-            if let Some(window) = weak_window.upgrade() {
-                let logic = window.global::<FileLogic>();
+            if let Some(logic) = weak_logic.upgrade() {
                 logic.set_result(file_model(paths));
                 logic.set_completed_request(request);
                 logic.set_busy(false);
@@ -397,7 +764,6 @@ fn initialize_file_logic(window: &AppWindow) {
         }
         request
     });
-    initialize_file_drop(window);
 }
 
 fn code_language(language: &str) -> &'static str {
@@ -1036,99 +1402,224 @@ fn highlight_code(code: &str, language: &str) -> slint::StyledText {
         .unwrap_or_else(|_| slint::StyledText::from_plain_text(code))
 }
 
-fn initialize_code_logic(window: &AppWindow) {
-    let logic = window.global::<CodeLogic>();
+fn initialize_code(logic: &CodeLogic<'_>) {
     logic.on_highlight(|code, language| highlight_code(&code, &language));
     logic.set_ready(true);
-}
-
-fn search_suggestions(query: &str) -> Vec<slint::SharedString> {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return Vec::new();
-    }
-
-    [
-        "Solid button",
-        "Soft button",
-        "Muted button",
-        "Glass button",
-        "Success button",
-        "Danger button",
-        "Blue button",
-        "Icon button",
-        "Small icons",
-        "Alerts",
-        "Code block",
-        "Select",
-        "Multi-select",
-        "Checkboxes",
-        "Radio buttons",
-        "Password input",
-        "File picker",
-        "Drag and drop",
-        "Small buttons",
-        "Rounded buttons",
-        "Tabs",
-        "Animated tabs",
-        "Text input",
-        "Textarea",
-        "Key code input",
-        "Masked phone input",
-        "MynaUI icons",
-        "Default modal",
-        "Confirmation modal",
-        "Danger modal",
-    ]
-    .into_iter()
-    .filter(|item| item.to_lowercase().contains(&query))
-    .map(slint::SharedString::from)
-    .collect()
-}
-
-fn filter_icons(icons: &[MynaIcon], query: &str) -> Vec<MynaIcon> {
-    let query = query.trim().to_lowercase();
-    icons
-        .iter()
-        .filter(|icon| icon.name.to_lowercase().contains(&query))
-        .cloned()
-        .collect()
-}
-
-fn main() -> Result<(), slint::PlatformError> {
-    let window = AppWindow::new()?;
-    initialize_input_logic(&window);
-    initialize_code_logic(&window);
-    initialize_file_logic(&window);
-    let weak_window = window.as_weak();
-    window.on_search_edited(move |query| {
-        if let Some(window) = weak_window.upgrade() {
-            window.set_search_suggestions(
-                std::rc::Rc::new(slint::VecModel::from(search_suggestions(&query))).into(),
-            );
-        }
-    });
-    let icons: Vec<MynaIcon> = window.global::<MynaIcons>().get_all().iter().collect();
-    window.set_icon_items(std::rc::Rc::new(slint::VecModel::from(icons.clone())).into());
-    let icons_window = window.as_weak();
-    window.on_icon_search_edited(move |query| {
-        if let Some(window) = icons_window.upgrade() {
-            window.set_icon_items(
-                std::rc::Rc::new(slint::VecModel::from(filter_icons(&icons, &query))).into(),
-            );
-        }
-    });
-    window.run()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        CodeInputMode, MynaIcon, code_language, code_tokens, edit_code, edit_mask, file_label,
-        file_model, filter_icons, highlight_code, search_suggestions, toggle_selection,
+        CodeInputMode, code_language, code_tokens, edit_code, edit_mask, highlight_code,
+        toggle_selection,
     };
+    #[cfg(feature = "files")]
+    use super::{file_label, file_model};
     use slint::Model;
 
+    #[test]
+    fn number_steps_and_limits_handle_non_finite_values() {
+        use super::normalized_number;
+        assert!((normalized_number(0.36, 0.0, 1.0, 0.1) - 0.4).abs() < 0.0001);
+        assert_eq!(normalized_number(99.0, -10.0, 10.0, 0.5), 10.0);
+        assert_eq!(normalized_number(-99.0, -10.0, 10.0, 0.5), -10.0);
+        assert_eq!(normalized_number(f32::NAN, 3.0, 20.0, 1.0), 3.0);
+        assert_eq!(normalized_number(f32::INFINITY, 3.0, 20.0, 1.0), 3.0);
+        assert_eq!(normalized_number(5.0, 10.0, 0.0, 1.0), 10.0);
+        assert_eq!(normalized_number(0.123, 0.0, 1.0, 0.0), 0.123);
+    }
+
+    #[test]
+    fn keyboard_navigation_skips_disabled_and_empty_models() {
+        use super::next_selectable;
+        assert_eq!(
+            next_selectable(4, 0, 1, |index| index == 0 || index == 3),
+            3
+        );
+        assert_eq!(
+            next_selectable(4, 0, -1, |index| index == 0 || index == 3),
+            3
+        );
+        assert_eq!(next_selectable(4, -1, 1, |index| index == 2), 2);
+        assert_eq!(next_selectable(4, -1, -1, |_| true), 3);
+        assert_eq!(next_selectable(4, 2, 1, |_| false), -1);
+        assert_eq!(next_selectable(0, -1, 1, |_| true), -1);
+    }
+
+    #[test]
+    fn table_sorting_keeps_original_row_indices_and_stable_ties() {
+        use super::{SwagTableRow, table_order, widget_model};
+        let rows = widget_model(
+            [("b", "12"), ("a", "2"), ("c", "120"), ("d", "12")]
+                .into_iter()
+                .map(|(id, number)| SwagTableRow {
+                    id: id.into(),
+                    cells: widget_model(vec![id.into(), number.into()]),
+                })
+                .collect(),
+        );
+        assert_eq!(table_order(&rows, 1, true), vec![1, 0, 3, 2]);
+        assert_eq!(table_order(&rows, 1, false), vec![2, 0, 3, 1]);
+        assert_eq!(table_order(&rows, 0, true), vec![1, 0, 2, 3]);
+        assert_eq!(table_order(&rows, -1, true), vec![0, 1, 2, 3]);
+        assert_eq!(table_order(&rows, 99, true), vec![0, 1, 2, 3]);
+        let mixed = widget_model(
+            ["2", "10", "11a", "Alpha", "alpha", "NaN"]
+                .into_iter()
+                .map(|value| SwagTableRow {
+                    cells: widget_model(vec![value.into()]),
+                    ..Default::default()
+                })
+                .collect(),
+        );
+        assert_eq!(table_order(&mixed, 0, true), vec![0, 1, 2, 3, 4, 5]);
+        assert_eq!(table_order(&mixed, 0, false), vec![5, 3, 4, 2, 1, 0]);
+    }
+
+    #[test]
+    fn tree_folding_preserves_hierarchy_and_handles_cycles() {
+        use super::{SwagTreeNode, tree_rows, widget_model};
+        let nodes = widget_model(
+            [
+                ("root", ""),
+                ("child", "root"),
+                ("leaf", "child"),
+                ("orphan", "missing"),
+                ("a", "b"),
+                ("b", "a"),
+            ]
+            .into_iter()
+            .map(|(id, parent)| SwagTreeNode {
+                id: id.into(),
+                parent_id: parent.into(),
+                title: id.into(),
+                ..Default::default()
+            })
+            .collect(),
+        );
+        let collapsed = tree_rows(&nodes, &[]);
+        assert_eq!(
+            collapsed
+                .iter()
+                .map(|row| row.node.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["root", "orphan", "a"]
+        );
+        let expanded = tree_rows(
+            &nodes,
+            &["root".into(), "child".into(), "a".into(), "b".into()],
+        );
+        assert_eq!(expanded.len(), 6);
+        assert_eq!(expanded[2].node.id, "leaf");
+        assert_eq!(expanded[2].depth, 2);
+        assert_eq!(expanded[2].source_index, 2);
+        assert!(expanded[0].has_children);
+    }
+
+    #[test]
+    fn calendar_handles_leap_years_week_alignment_and_date_limits() {
+        use super::{
+            SwagDate, bounded_date, calendar_days, normalized_date, public_date, shift_date,
+        };
+        use chrono::Datelike;
+        let leap = calendar_days(2024, 2);
+        assert_eq!(leap.len(), 42);
+        assert_eq!(
+            normalized_date(leap[0].date.clone()).weekday(),
+            chrono::Weekday::Mon
+        );
+        assert_eq!(leap.iter().filter(|cell| cell.in_month).count(), 29);
+        assert_eq!(
+            bounded_date(
+                SwagDate {
+                    year: 2026,
+                    month: 1,
+                    day: 1
+                },
+                SwagDate {
+                    year: 2024,
+                    month: 1,
+                    day: 1
+                },
+                SwagDate {
+                    year: 2024,
+                    month: 12,
+                    day: 31
+                },
+            ),
+            SwagDate {
+                year: 2024,
+                month: 12,
+                day: 31
+            },
+        );
+        assert_eq!(
+            calendar_days(2023, 2)
+                .iter()
+                .filter(|cell| cell.in_month)
+                .count(),
+            28
+        );
+        assert_eq!(
+            public_date(normalized_date(SwagDate {
+                year: 2023,
+                month: 2,
+                day: 31
+            })),
+            SwagDate {
+                year: 2023,
+                month: 2,
+                day: 28
+            }
+        );
+        assert_eq!(
+            shift_date(
+                SwagDate {
+                    year: 2024,
+                    month: 2,
+                    day: 28
+                },
+                1
+            ),
+            SwagDate {
+                year: 2024,
+                month: 2,
+                day: 29
+            }
+        );
+        assert_eq!(
+            shift_date(
+                SwagDate {
+                    year: 2024,
+                    month: 2,
+                    day: 28
+                },
+                i32::MAX
+            ),
+            SwagDate {
+                year: 9999,
+                month: 12,
+                day: 31
+            }
+        );
+        assert_eq!(
+            shift_date(
+                SwagDate {
+                    year: 2024,
+                    month: 2,
+                    day: 28
+                },
+                i32::MIN
+            ),
+            SwagDate {
+                year: 1,
+                month: 1,
+                day: 1
+            }
+        );
+    }
+
+    #[cfg(feature = "files")]
     #[test]
     fn file_selection_keeps_order_and_removes_empty_and_duplicate_paths() {
         let files = file_model(
@@ -1430,21 +1921,6 @@ char letter = 'x';"##,
     }
 
     #[test]
-    fn icon_search_matches_names_and_solid_variants_without_case_sensitivity() {
-        let icons: Vec<MynaIcon> = ["arrow-left", "home", "home-solid"]
-            .into_iter()
-            .map(|name| MynaIcon {
-                name: name.into(),
-                source: slint::Image::default(),
-            })
-            .collect();
-        assert_eq!(filter_icons(&icons, " HOME ").len(), 2);
-        assert_eq!(filter_icons(&icons, "solid")[0].name, "home-solid");
-        assert_eq!(filter_icons(&icons, "").len(), 3);
-        assert!(filter_icons(&icons, "missing").is_empty());
-    }
-
-    #[test]
     fn code_filters_pasted_input_and_advances_by_accepted_characters() {
         let result = edit_code(&[], 0, "a1-2b3", 3, CodeInputMode::Number);
         assert_eq!(result.value, "123");
@@ -1532,24 +2008,5 @@ char letter = 'x';"##,
         let result = edit_mask("XXX-XXX", "", "12ї3", 3, 0);
         assert_eq!(result.value, "123");
         assert_eq!(result.cursor, 2);
-    }
-
-    #[test]
-    fn search_matches_case_insensitively_and_ignores_surrounding_spaces() {
-        assert_eq!(search_suggestions("  GLASS  "), vec!["Glass button"]);
-        assert_eq!(search_suggestions("mate"), vec!["Animated tabs"]);
-    }
-
-    #[test]
-    fn search_handles_empty_and_missing_queries() {
-        assert!(search_suggestions("   ").is_empty());
-        assert!(search_suggestions("missing").is_empty());
-    }
-
-    #[test]
-    fn search_returns_all_matches_for_scrolling() {
-        let results = search_suggestions("button");
-        assert_eq!(results.len(), 11);
-        assert!(results.iter().any(|item| item == "Icon button"));
     }
 }

@@ -1,15 +1,30 @@
 [package]
 name = "swag-ui"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 publish = false
+links = "swagui"
+description = "Slint UI components for Rust"
+repository = "https://github.com/jxbc/SwagUI"
+include = ["Cargo.toml", "build.rs", "src/lib.rs", "ui/swag.slint", "ui/icons.slint", "assets/fonts/**", "assets/icons/**", "README.md"]
+
+[workspace]
+members = ["examples/gallery", "examples/quickstart"]
+default-members = ["examples/gallery"]
+resolver = "3"
+
+[features]
+default = ["files"]
+files = ["dep:rfd", "dep:windows-sys", "slint/raw-window-handle-06", "slint/unstable-winit-030"]
 
 [dependencies]
-slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "accessibility", "raw-window-handle-06", "unstable-winit-030", "compat-1-18"] }
-rfd = "=0.17.2"
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18"] }
+i-slint-core = { version = "=1.19.1", default-features = false, features = ["std", "image-decoders", "svg"] }
+chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
+rfd = { version = "=0.17.2", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "=0.61.2", optional = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
-slint-build = "=1.19.1"
+slint-build = { version = "=1.19.1", features = ["experimental-module-builds"] }

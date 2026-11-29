@@ -1,0 +1,15 @@
+[package]
+name = "swag-ui-quickstart"
+version = "1.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+swag-ui = { path = "../.." }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "compat-1-18"] }
+
+[build-dependencies]
+slint-build = { version = "=1.19.1", features = ["experimental-module-builds"] }
+
+[dev-dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["renderer-software"] }

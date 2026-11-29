@@ -1,0 +1,21 @@
+[package]
+name = "swag-ui-gallery"
+version = "1.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "swag-ui"
+path = "src/main.rs"
+
+[dependencies]
+swag-ui = { path = "../.." }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "accessibility", "raw-window-handle-06", "unstable-winit-030", "compat-1-18"] }
+
+[build-dependencies]
+slint-build = { version = "=1.19.1", features = ["experimental-module-builds"] }
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+
+[dev-dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["renderer-software"] }
+image = { version = "=0.25.10", default-features = false, features = ["png"] }

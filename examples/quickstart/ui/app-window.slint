@@ -1,0 +1,26 @@
+import { SwagTheme, SwagButton, SwagInput, SwagMaskedInput, SwagKeyCodeInput } from "@swagui";
+
+export component AppWindow inherits Window {
+    title: "SwagUI";
+    preferred-width: 480px;
+    preferred-height: 420px;
+    background: SwagTheme.background;
+    default-font-family: SwagTheme.font-family;
+    default-font-size: SwagTheme.font-size;
+    private property <string> project;
+
+    VerticalLayout {
+        padding: 28px;
+        spacing: 16px;
+        alignment: start;
+        name := SwagInput { label: "Project name"; placeholder: "Untitled"; }
+        SwagMaskedInput { label: "Phone"; mask: "XXX-XXX-XXX"; }
+        SwagKeyCodeInput { count: 3; mode: number; }
+        SwagButton {
+            text: "Create project";
+            kind: blue;
+            clicked => { root.project = name.text; }
+        }
+        Text { text: root.project; color: SwagTheme.foreground; }
+    }
+}

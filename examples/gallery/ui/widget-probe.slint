@@ -1,0 +1,71 @@
+import { SwagTheme, SwagButton, SwagSlider, liquid-slider, SwagNumberInput, SwagDatePicker, SwagTimePicker, SwagChip, SwagBadge, SwagProgress, SwagSpinner, SwagList, SwagTable, SwagTreeView, SwagMenu, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagInput, SwagDate, SwagTime, SwagMenuItem, SwagTableRow } from "@swagui";
+
+export component WidgetProbe inherits Window {
+    width: 1000px; height: 900px;
+    background: SwagTheme.background;
+    default-font-family: SwagTheme.font-family;
+    in-out property <bool> loading: false;
+    in-out property <float> slider-value: 50;
+    in-out property <float> liquid-value: 50;
+    in-out property <float> number-value: 1.5;
+    in-out property <bool> slider-enabled: true;
+    in-out property <bool> drawer-open <=> drawer.open;
+    in-out property <bool> sheet-open <=> sheet.open;
+    in-out property <[SwagTableRow]> table-rows: [{ id: "b", cells: ["Beta", "12"] }, { id: "a", cells: ["Alpha", "2"] }, { id: "c", cells: ["Gamma", "120"] }];
+    out property <bool> slider-dragging: slider.dragging;
+    out property <bool> liquid-dragging: liquid.dragging;
+    out property <int> table-selection: table.current-index;
+    out property <string> tree-selection: tree.current-id;
+    out property <int> tree-count: tree.visible-count;
+    out property <int> list-selection: list.current-index;
+    out property <bool> chip-selected: chip.selected;
+    out property <bool> menu-open: menu.open;
+    out property <bool> popover-open: popover.open;
+    out property <bool> date-open: date.open;
+    out property <bool> time-open: time.open;
+    out property <SwagDate> date-value: date.value;
+    out property <SwagTime> time-value: time.value;
+    in-out property <int> button-clicks: 0;
+    in-out property <int> slider-edits: 0;
+    in-out property <int> slider-accepts: 0;
+    in-out property <int> chip-dismissals: 0;
+    in-out property <int> context-clicks: 0;
+    in-out property <string> menu-action;
+    in-out property <string> context-action;
+    private property <[SwagMenuItem]> actions: [{ id: "open", text: "Open" }, { separator: true }, { id: "blocked", text: "Blocked", disabled: true }, { id: "remove", text: "Remove", destructive: true }];
+    public function increment-number() { number.increment(); }
+    public function decrement-number() { number.decrement(); }
+    public function sort-table(column: int, ascending: bool) { table.sort-by(column, ascending); }
+    public function collapse-tree() { tree.collapse("root"); }
+    public function expand-tree() { tree.expand("root"); }
+    public function show-menu() { menu.show-at(20px, 620px); }
+    public function show-popover() { popover.show-at(320px, 620px); }
+    public function close-popover() { popover.close(); }
+    public function show-date() { date.show(); }
+    public function choose-date(value: SwagDate) { date.choose(value); }
+    public function show-time() { time.show(); }
+    public function confirm-time() { time.confirm(); }
+    public function close-time() { time.close(); }
+
+    SwagButton { x: 20px; y: 20px; width: 160px; height: 48px; text: "Save project"; kind: blue; loading: root.loading; tooltip: "Save project"; clicked => { root.button-clicks += 1; } }
+    slider := SwagSlider { x: 220px; y: 20px; width: 300px; value <=> root.slider-value; enabled: root.slider-enabled; edited => { root.slider-edits += 1; } accepted => { root.slider-accepts += 1; } }
+    liquid := liquid-slider { x: 550px; y: 20px; width: 300px; step: 0; value <=> root.liquid-value; }
+    number := SwagNumberInput { x: 20px; y: 100px; width: 180px; minimum: -10; maximum: 10; step: 0.5; decimals: 1; value <=> root.number-value; }
+    date := SwagDatePicker { x: 220px; y: 100px; width: 200px; value: { year: 2024, month: 2, day: 28 }; minimum: { year: 2024, month: 1, day: 1 }; maximum: { year: 2024, month: 12, day: 31 }; }
+    time := SwagTimePicker { x: 450px; y: 100px; width: 180px; value: { hour: 10, minute: 30 }; minute-step: 5; }
+    chip := SwagChip { x: 20px; y: 176px; text: "Design"; dismissible: true; dismissed => { root.chip-dismissals += 1; } }
+    HorizontalLayout { x: 300px; y: 176px; width: 550px; height: 32px; alignment: start; spacing: 10px; SwagBadge { text: "Draft"; } SwagBadge { text: "12"; kind: info; } SwagBadge { text: "Online"; kind: success; } SwagBadge { text: "Pending"; kind: warning; } SwagBadge { text: "Error"; kind: danger; } }
+    SwagSpinner { x: 900px; y: 176px; running: root.loading; }
+    SwagProgress { x: 20px; y: 230px; width: 400px; value: 62; }
+    SwagProgress { x: 450px; y: 230px; width: 400px; indeterminate: root.loading; value: 30; }
+    list := SwagList { x: 20px; y: 280px; width: 260px; height: 200px; items: [{ id: "one", title: "First", description: "Available" }, { id: "two", title: "Second", disabled: true }, { id: "three", title: "Third" }]; }
+    table := SwagTable { x: 300px; y: 280px; width: 400px; height: 200px; columns: ["Name", "Size"]; rows: root.table-rows; }
+    tree := SwagTreeView { x: 720px; y: 280px; width: 260px; height: 200px; expanded-ids: ["root"]; nodes: [{ id: "root", title: "Workspace" }, { id: "child", parent-id: "root", title: "lib.rs" }, { id: "other", title: "README.md" }]; }
+    context := SwagContextMenu { x: 20px; y: 520px; width: 260px; height: 64px; items: root.actions; triggered(index, id) => { root.context-action = id; } SwagButton { text: "Context target"; stretch: true; clicked => { root.context-clicks += 1; } } }
+    SwagButton { x: 320px; y: 520px; width: 140px; text: "Drawer"; clicked => { drawer.open = true; } }
+    SwagButton { x: 490px; y: 520px; width: 140px; text: "Popover"; clicked => { root.show-popover(); } }
+    menu := SwagMenu { items: root.actions; triggered(index, id) => { root.menu-action = id; } }
+    popover := SwagPopover { Text { text: "Project"; color: SwagTheme.foreground; font-size: 18px; } SwagInput { text: "SwagUI"; } }
+    drawer := SwagDrawer { title: "Details"; panel-extent: 320px; SwagInput { label: "Name"; text: "SwagUI"; } SwagButton { text: "Done"; clicked => { drawer.close(); } } }
+    sheet := SwagBottomSheet { title: "Volume"; panel-extent: 240px; SwagSlider { value: 60; } }
+}
