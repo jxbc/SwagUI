@@ -2365,7 +2365,10 @@ export component SwagNumberInput inherits Rectangle {
     HorizontalLayout {
         padding: 5px;
         spacing: 4px;
-        SwagButton { text: "Decrease"; icon: MynaIcons.minus; compact: true; kind: ghost; size: small; enabled: root.enabled && !root.read-only && root.value > root.minimum; clicked => { root.decrement(); } }
+        Rectangle {
+            width: decrease.preferred-width;
+            decrease := SwagButton { y: (parent.height - self.height) / 2; text: "Decrease"; icon: MynaIcons.minus; compact: true; kind: ghost; size: small; enabled: root.enabled && !root.read-only && root.value > root.minimum; clicked => { root.decrement(); } }
+        }
         editor := TextInput {
             text: WidgetLogic.number-label(root.value, root.decimals);
             color: SwagTheme.foreground;
@@ -2386,7 +2389,10 @@ export component SwagNumberInput inherits Rectangle {
                 return reject;
             }
         }
-        SwagButton { text: "Increase"; icon: MynaIcons.plus; compact: true; kind: ghost; size: small; enabled: root.enabled && !root.read-only && root.value < root.maximum; clicked => { root.increment(); } }
+        Rectangle {
+            width: increase.preferred-width;
+            increase := SwagButton { y: (parent.height - self.height) / 2; text: "Increase"; icon: MynaIcons.plus; compact: true; kind: ghost; size: small; enabled: root.enabled && !root.read-only && root.value < root.maximum; clicked => { root.increment(); } }
+        }
     }
 }
 

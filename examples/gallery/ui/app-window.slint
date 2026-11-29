@@ -920,9 +920,9 @@ export component AppWindow inherits Window {
                         border-radius: SwagTheme.radius; border-width: 1px; border-color: SwagTheme.border; background: SwagTheme.surface;
                         HorizontalLayout {
                             padding: 16px; spacing: 12px;
-                            Image { source: MynaIcons.folder; width: 24px; height: 24px; colorize: SwagTheme.secondary; }
+                            Rectangle { width: 24px; Image { y: (parent.height - self.height) / 2; source: MynaIcons.folder; width: 24px; height: 24px; colorize: SwagTheme.secondary; } }
                             Text { text: "Workspace"; color: SwagTheme.foreground; font-size: 15px; vertical-alignment: center; horizontal-stretch: 1; }
-                            SwagBadge { text: "Context menu"; }
+                            Rectangle { width: context-badge.preferred-width; context-badge := SwagBadge { y: (parent.height - self.height) / 2; text: "Context menu"; } }
                         }
                     }
                 }
