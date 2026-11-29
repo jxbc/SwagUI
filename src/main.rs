@@ -149,13 +149,284 @@ fn initialize_input_logic(window: &AppWindow) {
     logic.on_edit_mask(|mask, previous, candidate, cursor, deletion| {
         edit_mask(&mask, &previous, &candidate, cursor, deletion)
     });
+    logic.on_selection_position(|indices, index| {
+        indices
+            .iter()
+            .position(|value| value == index)
+            .map_or(-1, |position| position as i32)
+    });
+    logic.on_selection_values(|options, indices| {
+        let mut values = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for index in indices.iter() {
+            if index >= 0
+                && seen.insert(index)
+                && let Some(value) = options.row_data(index as usize)
+            {
+                values.push(value);
+            }
+        }
+        std::rc::Rc::new(slint::VecModel::from(values)).into()
+    });
+    logic.on_toggle_selection(|indices, index, count| {
+        let indices: Vec<i32> = indices.iter().collect();
+        std::rc::Rc::new(slint::VecModel::from(toggle_selection(
+            &indices, index, count,
+        )))
+        .into()
+    });
     logic.set_ready(true);
 }
 
+fn toggle_selection(indices: &[i32], index: i32, count: i32) -> Vec<i32> {
+    let selected = indices.contains(&index);
+    let mut seen = std::collections::HashSet::new();
+    let mut result: Vec<i32> = indices
+        .iter()
+        .copied()
+        .filter(|value| *value >= 0 && *value < count && *value != index && seen.insert(*value))
+        .collect();
+    if !selected && index >= 0 && index < count {
+        result.push(index);
+    }
+    result
+}
+
+fn file_model(paths: Vec<std::path::PathBuf>) -> slint::ModelRc<slint::SharedString> {
+    let mut seen = std::collections::HashSet::new();
+    let files: Vec<slint::SharedString> = paths
+        .into_iter()
+        .filter(|path| !path.as_os_str().is_empty() && seen.insert(path.clone()))
+        .map(|path| path.to_string_lossy().into_owned().into())
+        .collect();
+    std::rc::Rc::new(slint::VecModel::from(files)).into()
+}
+
+fn file_label(files: &slint::ModelRc<slint::SharedString>) -> slint::SharedString {
+    match files.row_count() {
+        0 => "".into(),
+        1 => {
+            let path = files.row_data(0).unwrap_or_default();
+            path.rsplit(['/', '\\'])
+                .find(|part| !part.is_empty())
+                .unwrap_or(path.as_str())
+                .into()
+        }
+        count => format!("{count} files selected").into(),
+    }
+}
+
+fn file_drag_position(
+    window: &slint::Window,
+    fallback: slint::LogicalPosition,
+) -> slint::LogicalPosition {
+    #[cfg(windows)]
+    {
+        use slint::winit_030::WinitWindowAccessor;
+        let mut point = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+        if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut point) } != 0 {
+            if let Some(position) = window
+                .with_winit_window(|native| {
+                    native.inner_position().ok().map(|origin| {
+                        slint::LogicalPosition::new(
+                            ((point.x - origin.x) as f64 / native.scale_factor()) as f32,
+                            ((point.y - origin.y) as f64 / native.scale_factor()) as f32,
+                        )
+                    })
+                })
+                .flatten()
+            {
+                return position;
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+    fallback
+}
+
+fn initialize_file_drop(window: &AppWindow) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+
+    struct FileDragState {
+        position: slint::LogicalPosition,
+        drop_position: slint::LogicalPosition,
+        files: Vec<std::path::PathBuf>,
+    }
+
+    let state = std::rc::Rc::new(std::cell::RefCell::new(FileDragState {
+        position: slint::LogicalPosition::new(-1.0, -1.0),
+        drop_position: slint::LogicalPosition::new(-1.0, -1.0),
+        files: Vec::new(),
+    }));
+    let hover_timer = std::rc::Rc::new(slint::Timer::default());
+    let drop_timer = std::rc::Rc::new(slint::Timer::default());
+    let weak_window = window.as_weak();
+    window
+        .window()
+        .on_winit_window_event(move |native_window, event| {
+            let Some(window) = weak_window.upgrade() else {
+                return EventResult::Propagate;
+            };
+            let logic = window.global::<FileLogic>();
+            match event {
+                WindowEvent::CursorMoved { position, .. } => {
+                    let scale = native_window.scale_factor() as f64;
+                    let position = slint::LogicalPosition::new(
+                        (position.x / scale) as f32,
+                        (position.y / scale) as f32,
+                    );
+                    state.borrow_mut().position = position;
+                    if logic.get_external_drag() {
+                        logic.set_drag_x(position.x);
+                        logic.set_drag_y(position.y);
+                    }
+                }
+                WindowEvent::HoveredFile(_) => {
+                    let position = file_drag_position(native_window, state.borrow().position);
+                    logic.set_drag_x(position.x);
+                    logic.set_drag_y(position.y);
+                    logic.set_external_drag(true);
+                    let weak_window = window.as_weak();
+                    let state = state.clone();
+                    hover_timer.start(
+                        slint::TimerMode::Repeated,
+                        std::time::Duration::from_millis(40),
+                        move || {
+                            if let Some(window) = weak_window.upgrade() {
+                                let position =
+                                    file_drag_position(window.window(), state.borrow().position);
+                                let logic = window.global::<FileLogic>();
+                                logic.set_drag_x(position.x);
+                                logic.set_drag_y(position.y);
+                            }
+                        },
+                    );
+                }
+                WindowEvent::HoveredFileCancelled => {
+                    hover_timer.stop();
+                    logic.set_external_drag(false);
+                }
+                WindowEvent::DroppedFile(path) => {
+                    let position = file_drag_position(native_window, state.borrow().position);
+                    {
+                        let mut state = state.borrow_mut();
+                        if state.files.is_empty() {
+                            state.drop_position = position;
+                        }
+                        state.files.push(path.clone());
+                    }
+                    hover_timer.stop();
+                    logic.set_external_drag(false);
+                    let state = state.clone();
+                    let weak_window = window.as_weak();
+                    drop_timer.start(
+                        slint::TimerMode::SingleShot,
+                        std::time::Duration::from_millis(40),
+                        move || {
+                            if let Some(window) = weak_window.upgrade() {
+                                let mut state = state.borrow_mut();
+                                let paths = std::mem::take(&mut state.files);
+                                let logic = window.global::<FileLogic>();
+                                logic.set_drop_x(state.drop_position.x);
+                                logic.set_drop_y(state.drop_position.y);
+                                logic.set_dropped_files(file_model(paths));
+                                logic.set_drop_sequence(logic.get_drop_sequence().wrapping_add(1));
+                            }
+                        },
+                    );
+                }
+                _ => {}
+            }
+            EventResult::Propagate
+        });
+}
+
+fn initialize_file_logic(window: &AppWindow) {
+    let logic = window.global::<FileLogic>();
+    logic.on_has_files(|data| data.has_file_paths());
+    logic.on_paths(|data| {
+        file_model(
+            data.file_paths()
+                .map(|paths| paths.map(std::path::Path::to_path_buf).collect())
+                .unwrap_or_default(),
+        )
+    });
+    logic.on_label(|files| file_label(&files));
+    let next_request = std::rc::Rc::new(std::cell::Cell::new(0i32));
+    let weak_window = window.as_weak();
+    logic.on_pick(move |multiple| {
+        let Some(window) = weak_window.upgrade() else {
+            return -1;
+        };
+        let logic = window.global::<FileLogic>();
+        if logic.get_busy() {
+            return -1;
+        }
+        let request = next_request.get().wrapping_add(1).max(1);
+        next_request.set(request);
+        logic.set_busy(true);
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_parent(&window.window().window_handle())
+            .set_title(if multiple {
+                "Choose files"
+            } else {
+                "Choose file"
+            });
+        let weak_window = window.as_weak();
+        let task = slint::spawn_local(async move {
+            let handles = if multiple {
+                dialog.pick_files().await.unwrap_or_default()
+            } else {
+                dialog.pick_file().await.into_iter().collect()
+            };
+            let paths = handles
+                .into_iter()
+                .map(|file| file.path().to_path_buf())
+                .collect();
+            if let Some(window) = weak_window.upgrade() {
+                let logic = window.global::<FileLogic>();
+                logic.set_result(file_model(paths));
+                logic.set_completed_request(request);
+                logic.set_busy(false);
+            }
+        });
+        if task.is_err() {
+            logic.set_busy(false);
+            return -1;
+        }
+        request
+    });
+    initialize_file_drop(window);
+}
+
+fn code_language(language: &str) -> &'static str {
+    match language.trim().to_ascii_lowercase().as_str() {
+        "rust" | "rs" => "rust",
+        "slint" => "slint",
+        "json" => "json",
+        "css" => "css",
+        "html" | "htm" => "html",
+        "javascript" | "js" => "javascript",
+        "typescript" | "ts" => "typescript",
+        "jsx" | "tsx" => "tsx",
+        "cpp" | "c++" | "cxx" => "cpp",
+        "go" | "golang" => "go",
+        _ => "text",
+    }
+}
+
 fn code_tokens(code: &str, language: &str) -> Vec<(String, &'static str)> {
-    let language = language.trim().to_ascii_lowercase();
-    let keywords: &[&str] = match language.as_str() {
-        "rust" | "rs" => &[
+    struct Expression {
+        depth: usize,
+        tag: bool,
+        closing: bool,
+        jsx_depth: usize,
+    }
+
+    let language = code_language(language);
+    let keywords: &[&str] = match language {
+        "rust" => &[
             "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
             "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
             "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super",
@@ -188,17 +459,369 @@ fn code_tokens(code: &str, language: &str) -> Vec<(String, &'static str)> {
             "true",
         ],
         "json" => &["true", "false", "null"],
+        "javascript" | "typescript" | "tsx" => &[
+            "abstract",
+            "any",
+            "as",
+            "async",
+            "await",
+            "boolean",
+            "break",
+            "case",
+            "catch",
+            "class",
+            "const",
+            "constructor",
+            "continue",
+            "debugger",
+            "declare",
+            "default",
+            "delete",
+            "do",
+            "else",
+            "enum",
+            "export",
+            "extends",
+            "false",
+            "finally",
+            "for",
+            "from",
+            "function",
+            "get",
+            "if",
+            "implements",
+            "import",
+            "in",
+            "infer",
+            "instanceof",
+            "interface",
+            "is",
+            "keyof",
+            "let",
+            "namespace",
+            "never",
+            "new",
+            "null",
+            "number",
+            "of",
+            "private",
+            "protected",
+            "public",
+            "readonly",
+            "return",
+            "satisfies",
+            "set",
+            "static",
+            "string",
+            "super",
+            "switch",
+            "symbol",
+            "this",
+            "throw",
+            "true",
+            "try",
+            "type",
+            "typeof",
+            "undefined",
+            "unknown",
+            "var",
+            "void",
+            "while",
+            "yield",
+        ],
+        "cpp" => &[
+            "alignas",
+            "alignof",
+            "auto",
+            "bool",
+            "break",
+            "case",
+            "catch",
+            "char",
+            "class",
+            "concept",
+            "const",
+            "consteval",
+            "constexpr",
+            "constinit",
+            "continue",
+            "co_await",
+            "co_return",
+            "co_yield",
+            "decltype",
+            "default",
+            "delete",
+            "do",
+            "double",
+            "else",
+            "enum",
+            "explicit",
+            "export",
+            "extern",
+            "false",
+            "float",
+            "for",
+            "friend",
+            "if",
+            "inline",
+            "int",
+            "long",
+            "mutable",
+            "namespace",
+            "new",
+            "noexcept",
+            "nullptr",
+            "operator",
+            "private",
+            "protected",
+            "public",
+            "requires",
+            "return",
+            "short",
+            "signed",
+            "sizeof",
+            "static",
+            "static_assert",
+            "struct",
+            "switch",
+            "template",
+            "this",
+            "thread_local",
+            "throw",
+            "true",
+            "try",
+            "typedef",
+            "typename",
+            "union",
+            "unsigned",
+            "using",
+            "virtual",
+            "void",
+            "volatile",
+            "while",
+        ],
+        "go" => &[
+            "bool",
+            "break",
+            "byte",
+            "case",
+            "chan",
+            "complex64",
+            "complex128",
+            "const",
+            "continue",
+            "default",
+            "defer",
+            "else",
+            "error",
+            "fallthrough",
+            "false",
+            "float32",
+            "float64",
+            "for",
+            "func",
+            "go",
+            "goto",
+            "if",
+            "import",
+            "int",
+            "int8",
+            "int16",
+            "int32",
+            "int64",
+            "interface",
+            "map",
+            "nil",
+            "package",
+            "range",
+            "return",
+            "rune",
+            "select",
+            "string",
+            "struct",
+            "switch",
+            "true",
+            "type",
+            "uint",
+            "uint8",
+            "uint16",
+            "uint32",
+            "uint64",
+            "uintptr",
+            "var",
+        ],
+        "css" => &["important", "inherit", "initial", "revert", "unset"],
+        "html" => &[],
         _ => return vec![(code.into(), "")],
     };
     let chars: Vec<char> = code.chars().collect();
     let mut tokens: Vec<(String, &'static str)> = Vec::new();
     let mut index = 0;
+    let mut in_tag = false;
+    let mut expect_tag = false;
+    let mut closing_tag = false;
+    let mut tag_name = String::new();
+    let mut embedded: Option<&str> = None;
+    let mut jsx_depth = 0usize;
+    let mut expressions: Vec<Expression> = Vec::new();
+    let mut css_depth = 0usize;
+    let mut css_value = false;
+    let mut cpp_include = false;
+
     while index < chars.len() {
+        if let Some(inner_language) = embedded.take() {
+            let closing: Vec<char> = if inner_language == "css" {
+                "</style"
+            } else {
+                "</script"
+            }
+            .chars()
+            .collect();
+            let end = (index..chars.len())
+                .find(|position| {
+                    chars
+                        .get(*position..*position + closing.len())
+                        .is_some_and(|part| {
+                            part.iter()
+                                .zip(&closing)
+                                .all(|(left, right)| left.eq_ignore_ascii_case(right))
+                        })
+                        && chars
+                            .get(*position + closing.len())
+                            .is_none_or(|character| {
+                                character.is_whitespace() || matches!(character, '>' | '/')
+                            })
+                })
+                .unwrap_or(chars.len());
+            let inner: String = chars[index..end].iter().collect();
+            tokens.extend(code_tokens(&inner, inner_language));
+            index = end;
+            if index == chars.len() {
+                break;
+            }
+        }
+
         let start = index;
         let character = chars[index];
         index += 1;
         let mut color = "";
-        if language != "json" && character == '/' && chars.get(index) == Some(&'/') {
+        let markup = matches!(language, "html" | "tsx");
+        let jsx_text = language == "tsx"
+            && jsx_depth
+                > expressions
+                    .last()
+                    .map_or(0, |expression| expression.jsx_depth);
+
+        let mut tag_context = true;
+        if language == "tsx" && character == '<' && !jsx_text && !in_tag {
+            if let Some(previous) = chars[..start]
+                .iter()
+                .rposition(|character| !character.is_whitespace())
+            {
+                let mut word_start = previous;
+                while word_start > 0
+                    && (chars[word_start - 1].is_alphanumeric() || chars[word_start - 1] == '_')
+                {
+                    word_start -= 1;
+                }
+                let word = &chars[word_start..=previous];
+                tag_context = matches!(
+                    chars[previous],
+                    '=' | '(' | '[' | '{' | ',' | ':' | '?' | ';' | '>' | '&' | '|'
+                ) || word == ['r', 'e', 't', 'u', 'r', 'n']
+                    || word == ['y', 'i', 'e', 'l', 'd'];
+            }
+            let mut after_name = index;
+            while after_name < chars.len()
+                && (chars[after_name].is_alphanumeric()
+                    || matches!(chars[after_name], '_' | '.' | ':' | '-'))
+            {
+                after_name += 1;
+            }
+            while after_name < chars.len() && chars[after_name].is_whitespace() {
+                after_name += 1;
+            }
+            if chars.get(after_name) == Some(&',')
+                || chars[after_name..].starts_with(&['e', 'x', 't', 'e', 'n', 'd', 's'])
+            {
+                tag_context = false;
+            }
+        }
+
+        if markup && character == '<' && chars[index..].starts_with(&['!', '-', '-']) {
+            index += 3;
+            while index < chars.len() && !chars[index..].starts_with(&['-', '-', '>']) {
+                index += 1;
+            }
+            index = (index + 3).min(chars.len());
+            color = "#858181";
+        } else if markup
+            && character == '<'
+            && tag_context
+            && chars.get(index).is_some_and(|next| {
+                next.is_alphabetic()
+                    || matches!(next, '!' | '>')
+                    || (*next == '/'
+                        && chars
+                            .get(index + 1)
+                            .is_some_and(|next| next.is_alphabetic() || *next == '>'))
+            })
+        {
+            in_tag = true;
+            expect_tag = true;
+            closing_tag = chars.get(index) == Some(&'/');
+            tag_name.clear();
+            color = "#a6a3a3";
+        } else if in_tag && character == '>' {
+            let self_closing = chars.get(start.wrapping_sub(1)) == Some(&'/');
+            if language == "tsx" {
+                if closing_tag {
+                    jsx_depth = jsx_depth.saturating_sub(1);
+                } else if !self_closing {
+                    jsx_depth += 1;
+                }
+            } else if !closing_tag && !self_closing {
+                embedded = match tag_name.as_str() {
+                    "script" => Some("javascript"),
+                    "style" => Some("css"),
+                    _ => None,
+                };
+            }
+            in_tag = false;
+            expect_tag = false;
+            color = "#a6a3a3";
+        } else if language == "tsx" && character == '{' {
+            if in_tag || jsx_text {
+                expressions.push(Expression {
+                    depth: 1,
+                    tag: in_tag,
+                    closing: closing_tag,
+                    jsx_depth,
+                });
+                in_tag = false;
+            } else if let Some(expression) = expressions.last_mut() {
+                expression.depth += 1;
+            }
+        } else if language == "tsx" && character == '}' && !expressions.is_empty() {
+            let expression = expressions.last_mut().unwrap();
+            expression.depth -= 1;
+            if expression.depth == 0 {
+                let expression = expressions.pop().unwrap();
+                in_tag = expression.tag;
+                closing_tag = expression.closing;
+                expect_tag = false;
+            }
+        } else if !in_tag && (language == "html" || jsx_text) {
+            while index < chars.len()
+                && chars[index] != '<'
+                && !(language == "tsx" && chars[index] == '{')
+            {
+                index += 1;
+            }
+        } else if !matches!(language, "json" | "css")
+            && character == '/'
+            && chars.get(index) == Some(&'/')
+        {
             while index < chars.len() && chars[index] != '\n' {
                 index += 1;
             }
@@ -207,10 +830,10 @@ fn code_tokens(code: &str, language: &str) -> Vec<(String, &'static str)> {
             index += 1;
             let mut depth = 1;
             while index < chars.len() && depth > 0 {
-                if chars[index] == '/' && chars.get(index + 1) == Some(&'*') {
+                if matches!(language, "rust" | "slint") && chars[index..].starts_with(&['/', '*']) {
                     depth += 1;
                     index += 2;
-                } else if chars[index] == '*' && chars.get(index + 1) == Some(&'/') {
+                } else if chars[index..].starts_with(&['*', '/']) {
                     depth -= 1;
                     index += 2;
                 } else {
@@ -218,45 +841,163 @@ fn code_tokens(code: &str, language: &str) -> Vec<(String, &'static str)> {
                 }
             }
             color = "#858181";
-        } else if character == '"' {
+        } else if language == "cpp" && character == 'R' && chars.get(index) == Some(&'"') {
+            let delimiter_start = index + 1;
+            let opening = (delimiter_start..chars.len())
+                .take(17)
+                .find(|position| chars[*position] == '(');
+            if let Some(opening) = opening {
+                let mut closing = vec![')'];
+                closing.extend_from_slice(&chars[delimiter_start..opening]);
+                closing.push('"');
+                index = opening + 1;
+                while index < chars.len() && !chars[index..].starts_with(&closing) {
+                    index += 1;
+                }
+                index = (index + closing.len()).min(chars.len());
+            } else {
+                index = chars.len();
+            }
+            color = "#b4d995";
+        } else if character == '"'
+            || (character == '\''
+                && matches!(
+                    language,
+                    "css" | "html" | "javascript" | "typescript" | "tsx" | "cpp" | "go"
+                ))
+            || (character == '\u{60}'
+                && matches!(language, "javascript" | "typescript" | "tsx" | "go"))
+        {
+            let raw = language == "go" && character == '\u{60}';
             while index < chars.len() {
                 let next = chars[index];
                 index += 1;
-                if next == '\\' {
+                if next == '\\' && !raw {
                     index = (index + 1).min(chars.len());
-                } else if next == '"' {
+                } else if next == character {
                     break;
                 }
             }
             color = "#b4d995";
-        } else if character.is_ascii_digit() {
+        } else if language == "cpp" && character == '#' {
+            while index < chars.len() && matches!(chars[index], ' ' | '\t') {
+                index += 1;
+            }
+            while index < chars.len() && chars[index].is_ascii_alphabetic() {
+                index += 1;
+            }
+            cpp_include = chars[start..index]
+                .iter()
+                .collect::<String>()
+                .replace(' ', "")
+                .replace('\t', "")
+                == "#include";
+            color = "#c6a0f6";
+        } else if language == "cpp" && cpp_include && character == '<' {
+            while index < chars.len() && chars[index] != '>' && chars[index] != '\n' {
+                index += 1;
+            }
+            if chars.get(index) == Some(&'>') {
+                index += 1;
+            }
+            cpp_include = false;
+            color = "#b4d995";
+        } else if language == "css"
+            && matches!(character, '.' | '#' | '@')
+            && (character != '.' || !chars.get(index).is_some_and(char::is_ascii_digit))
+            && chars
+                .get(index)
+                .is_some_and(|next| next.is_alphanumeric() || matches!(next, '_' | '-'))
+        {
+            while index < chars.len()
+                && (chars[index].is_alphanumeric() || matches!(chars[index], '_' | '-'))
+            {
+                index += 1;
+            }
+            color = if character == '@' {
+                "#c6a0f6"
+            } else if character == '#' && css_value {
+                "#e7bb70"
+            } else {
+                "#8cb7ff"
+            };
+        } else if character.is_ascii_digit()
+            || (language == "css"
+                && character == '.'
+                && chars.get(index).is_some_and(char::is_ascii_digit))
+        {
             while index < chars.len()
                 && (chars[index].is_ascii_alphanumeric() || matches!(chars[index], '_' | '.'))
             {
                 index += 1;
             }
+            if language == "css" && chars.get(index) == Some(&'%') {
+                index += 1;
+            }
             color = "#e7bb70";
-        } else if character.is_alphabetic() || character == '_' {
+        } else if character.is_alphabetic()
+            || character == '_'
+            || (matches!(language, "javascript" | "typescript" | "tsx") && character == '$')
+            || (language == "css"
+                && character == '-'
+                && chars
+                    .get(index)
+                    .is_some_and(|next| next.is_alphabetic() || *next == '-'))
+        {
             while index < chars.len()
                 && (chars[index].is_alphanumeric()
                     || chars[index] == '_'
-                    || (language == "slint" && chars[index] == '-'))
+                    || (matches!(language, "slint" | "css") && chars[index] == '-')
+                    || (in_tag && matches!(chars[index], '-' | ':' | '.'))
+                    || (matches!(language, "javascript" | "typescript" | "tsx")
+                        && chars[index] == '$'))
             {
                 index += 1;
             }
             let word: String = chars[start..index].iter().collect();
-            if keywords.contains(&word.as_str()) {
+            let next = chars[index..]
+                .iter()
+                .find(|character| !character.is_whitespace());
+            if in_tag {
+                color = if expect_tag { "#7bcac4" } else { "#8cb7ff" };
+                if expect_tag {
+                    tag_name = word.to_ascii_lowercase();
+                    expect_tag = false;
+                }
+            } else if keywords.contains(&word.as_str()) {
                 color = "#c6a0f6";
+            } else if language == "css" && css_depth > 0 && !css_value && next == Some(&':') {
+                color = "#7bcac4";
+            } else if language == "css" && word.starts_with("--") {
+                color = "#7bcac4";
             } else if language != "json" {
-                let next = chars[index..]
-                    .iter()
-                    .find(|character| !character.is_whitespace());
                 if matches!(next, Some('(' | '!')) {
                     color = "#8cb7ff";
                 } else if character.is_uppercase() {
                     color = "#7bcac4";
+                } else if language == "css" && css_depth == 0 {
+                    color = "#8cb7ff";
                 }
             }
+        }
+
+        if language == "css" {
+            match character {
+                '{' => {
+                    css_depth += 1;
+                    css_value = false;
+                }
+                '}' => {
+                    css_depth = css_depth.saturating_sub(1);
+                    css_value = false;
+                }
+                ':' if css_depth > 0 => css_value = true,
+                ';' => css_value = false,
+                _ => {}
+            }
+        }
+        if character == '\n' {
+            cpp_include = false;
         }
         if let Some((text, previous_color)) = tokens.last_mut()
             && *previous_color == color
@@ -268,15 +1009,10 @@ fn code_tokens(code: &str, language: &str) -> Vec<(String, &'static str)> {
     }
     tokens
 }
-
 fn highlight_code(code: &str, language: &str) -> slint::StyledText {
     use std::fmt::Write;
 
-    if code.is_empty()
-        || !["rust", "rs", "slint", "json"]
-            .iter()
-            .any(|supported| language.trim().eq_ignore_ascii_case(supported))
-    {
+    if code.is_empty() || code_language(language) == "text" {
         return slint::StyledText::from_plain_text(code);
     }
 
@@ -324,6 +1060,15 @@ fn search_suggestions(query: &str) -> Vec<slint::SharedString> {
         "Small icons",
         "Alerts",
         "Code block",
+        "Select",
+        "Multi-select",
+        "Checkboxes",
+        "Radio buttons",
+        "Password input",
+        "File picker",
+        "Drag and drop",
+        "Small buttons",
+        "Rounded buttons",
         "Tabs",
         "Animated tabs",
         "Text input",
@@ -354,6 +1099,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let window = AppWindow::new()?;
     initialize_input_logic(&window);
     initialize_code_logic(&window);
+    initialize_file_logic(&window);
     let weak_window = window.as_weak();
     window.on_search_edited(move |query| {
         if let Some(window) = weak_window.upgrade() {
@@ -378,10 +1124,249 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CodeInputMode, MynaIcon, code_tokens, edit_code, edit_mask, filter_icons, highlight_code,
-        search_suggestions,
+        CodeInputMode, MynaIcon, code_language, code_tokens, edit_code, edit_mask, file_label,
+        file_model, filter_icons, highlight_code, search_suggestions, toggle_selection,
     };
     use slint::Model;
+
+    #[test]
+    fn file_selection_keeps_order_and_removes_empty_and_duplicate_paths() {
+        let files = file_model(
+            ["", "reports/one.pdf", "reports/one.pdf", "images/два.png"]
+                .into_iter()
+                .map(std::path::PathBuf::from)
+                .collect(),
+        );
+        assert_eq!(
+            files
+                .iter()
+                .map(|file| file.to_string())
+                .collect::<Vec<_>>(),
+            vec!["reports/one.pdf", "images/два.png"]
+        );
+        assert_eq!(file_label(&files), "2 files selected");
+        assert_eq!(
+            file_label(&file_model(vec!["reports/one.pdf".into()])),
+            "one.pdf"
+        );
+        assert_eq!(file_label(&file_model(Vec::new())), "");
+    }
+
+    #[test]
+    fn code_languages_accept_documented_aliases() {
+        for (aliases, language) in [
+            (vec!["rust", "rs"], "rust"),
+            (vec!["css"], "css"),
+            (vec!["html", "htm"], "html"),
+            (vec!["javascript", "js"], "javascript"),
+            (vec!["typescript", "ts"], "typescript"),
+            (vec!["jsx", "tsx"], "tsx"),
+            (vec!["cpp", "c++", "cxx"], "cpp"),
+            (vec!["go", "golang"], "go"),
+        ] {
+            for alias in aliases {
+                assert_eq!(
+                    code_language(&format!(" {} ", alias.to_uppercase())),
+                    language
+                );
+            }
+        }
+        assert_eq!(code_language("unknown"), "text");
+    }
+
+    #[test]
+    fn new_code_languages_preserve_source_and_produce_styled_text() {
+        for (language, code) in [
+            ("css", ".button:hover { color: #fff; padding: 12px 5%; }\n"),
+            (
+                "html",
+                "  <button data-label=\"Привіт & Go\">Save</button>\n",
+            ),
+            ("js", "export const message = 'Hello'\n"),
+            ("ts", "interface Props { title: string }\n"),
+            (
+                "tsx",
+                "export const App = () => <button>{ready ? 'Save' : 'Wait'}</button>\n",
+            ),
+            ("cpp", "#include <string>\nconst auto title = \"Hello\";\n"),
+            ("go", "package main\nvar title = \"Привіт\"\n"),
+        ] {
+            let tokens = code_tokens(code, language);
+            assert_eq!(
+                tokens
+                    .iter()
+                    .map(|(text, _)| text.as_str())
+                    .collect::<String>(),
+                code,
+                "{language}"
+            );
+            assert_ne!(
+                highlight_code(code, language),
+                slint::StyledText::from_plain_text(code),
+                "{language}"
+            );
+        }
+    }
+
+    #[test]
+    fn css_colors_selectors_properties_units_and_comments() {
+        let tokens = code_tokens(
+            ".button { background-color: #fff; width: 50%; opacity: .5; content: 'https://example'; /* note */ }",
+            "css",
+        );
+        for (text, color) in [
+            (".button", "#8cb7ff"),
+            ("background-color", "#7bcac4"),
+            ("#fff", "#e7bb70"),
+            ("50%", "#e7bb70"),
+            (".5", "#e7bb70"),
+            ("'https://example'", "#b4d995"),
+            ("/* note */", "#858181"),
+        ] {
+            assert!(
+                tokens
+                    .iter()
+                    .any(|(token, actual)| token == text && *actual == color),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn html_colors_attributes_and_embedded_styles_and_scripts() {
+        let source = "<div data-kind='demo'>const text</div><style>.item { color: #fff; }</style><script>const count = 2</script><!-- note -->";
+        let tokens = code_tokens(source, "html");
+        assert_eq!(
+            tokens
+                .iter()
+                .map(|(text, _)| text.as_str())
+                .collect::<String>(),
+            source
+        );
+        for (text, color) in [
+            ("div", "#7bcac4"),
+            ("data-kind", "#8cb7ff"),
+            ("const text", ""),
+            ("color", "#7bcac4"),
+            ("#fff", "#e7bb70"),
+            ("const", "#c6a0f6"),
+            ("<!-- note -->", "#858181"),
+        ] {
+            assert!(
+                tokens
+                    .iter()
+                    .any(|(token, actual)| token == text && *actual == color),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn tsx_tracks_attributes_nested_elements_and_expressions() {
+        let source = "export const App = () => <Button onClick={() => save('draft')}>{items.map(item => <span>{item.title}</span>)}Save and return</Button>";
+        let tokens = code_tokens(source, "tsx");
+        assert_eq!(
+            tokens
+                .iter()
+                .map(|(text, _)| text.as_str())
+                .collect::<String>(),
+            source
+        );
+        for (text, color) in [
+            ("export", "#c6a0f6"),
+            ("Button", "#7bcac4"),
+            ("onClick", "#8cb7ff"),
+            ("save", "#8cb7ff"),
+            ("'draft'", "#b4d995"),
+            ("span", "#7bcac4"),
+            ("Save and return", ""),
+        ] {
+            assert!(
+                tokens
+                    .iter()
+                    .any(|(token, actual)| token.contains(text) && *actual == color),
+                "{text}"
+            );
+        }
+        let template = code_tokens("const message = \u{60}Hello ${name}\u{60}", "js");
+        assert!(
+            template
+                .iter()
+                .any(|(text, color)| text.starts_with('\u{60}') && *color == "#b4d995")
+        );
+        let comparisons = code_tokens(
+            "const minimum = left<right ? left : right\nconst identity = <T,>(value: T) => value\nexport const App = () => <button>Save</button>",
+            "tsx",
+        );
+        assert!(
+            comparisons
+                .iter()
+                .any(|(text, color)| text == "export" && *color == "#c6a0f6")
+        );
+        assert!(
+            comparisons
+                .iter()
+                .any(|(text, color)| text == "button" && *color == "#7bcac4")
+        );
+    }
+
+    #[test]
+    fn cpp_and_go_keep_raw_strings_and_character_literals_intact() {
+        let cpp = code_tokens(
+            r##"#include <string>
+const auto text = R"tag(quote " and /* literal */)tag";
+char letter = 'x';"##,
+            "c++",
+        );
+        assert!(
+            cpp.iter()
+                .any(|(text, color)| text == "#include" && *color == "#c6a0f6")
+        );
+        assert!(
+            cpp.iter()
+                .any(|(text, color)| text == "<string>" && *color == "#b4d995")
+        );
+        assert!(cpp.iter().any(|(text, color)| text.starts_with("R\"tag(")
+            && text.ends_with(")tag\"")
+            && *color == "#b4d995"));
+        assert!(
+            cpp.iter()
+                .any(|(text, color)| text == "'x'" && *color == "#b4d995")
+        );
+        let go = code_tokens(
+            "package main\nvar text = \u{60}line one\n\"line two\"\u{60}\nvar letter = '界'",
+            "go",
+        );
+        assert!(
+            go.iter()
+                .any(|(text, color)| text == "package" && *color == "#c6a0f6")
+        );
+        assert!(go.iter().any(|(text, color)| text.starts_with('\u{60}')
+            && text.contains("\n\"line two\"")
+            && *color == "#b4d995"));
+        assert!(
+            go.iter()
+                .any(|(text, color)| text == "'界'" && *color == "#b4d995")
+        );
+    }
+
+    #[test]
+    fn multi_select_toggles_independently_and_keeps_selection_order() {
+        let selected = toggle_selection(&[], 2, 4);
+        assert_eq!(selected, vec![2]);
+        let selected = toggle_selection(&selected, 0, 4);
+        assert_eq!(selected, vec![2, 0]);
+        assert_eq!(toggle_selection(&selected, 2, 4), vec![0]);
+        assert_eq!(toggle_selection(&[1], 1, 4), Vec::<i32>::new());
+    }
+
+    #[test]
+    fn multi_select_discards_duplicate_and_missing_options() {
+        assert_eq!(toggle_selection(&[-1, 0, 0, 4, 2, 2], 1, 3), vec![0, 2, 1]);
+        assert_eq!(toggle_selection(&[1, 1, 2], 1, 3), vec![2]);
+        assert_eq!(toggle_selection(&[0, 1, 2], -1, 2), vec![0, 1]);
+        assert!(toggle_selection(&[0, 1], 0, 0).is_empty());
+    }
 
     #[test]
     fn code_display_preserves_whitespace_unicode_and_literal_markup() {
@@ -564,7 +1549,7 @@ mod tests {
     #[test]
     fn search_returns_all_matches_for_scrolling() {
         let results = search_suggestions("button");
-        assert_eq!(results.len(), 8);
+        assert_eq!(results.len(), 11);
         assert!(results.iter().any(|item| item == "Icon button"));
     }
 }

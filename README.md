@@ -32,15 +32,38 @@ export component ProjectForm inherits VerticalLayout {
 
 [Get started](#using-swagui-in-your-project)
 
+## What's included
+
+| Components | Features |
+| --- | --- |
+| [Buttons](#buttons) | Eight styles, regular and small sizes, custom corner radius, icon buttons |
+| [Inputs](#text-input) | Text, textarea, password reveal, dynamic search, key codes, phone masks |
+| [Selection](#select) | Select, multi-select, checkboxes, radio groups |
+| [Files](#file-picker) | Native file selection, drag and drop, single or multiple files |
+| [Modals](#modals) | Regular and compact layouts, confirmation and danger actions |
+| [Alerts](#alerts) | Neutral, info, success, warning, danger, dismissible notifications |
+| [Code](#code) | Syntax highlighting, text selection, scrolling, one-click copying |
+| [MynaUI icons](#mynaui-icons) | 160 icons with a searchable gallery |
+
 ## Contents
 
 - [Easy to use](#easy-to-use)
+- [What's included](#whats-included)
 - [Running and building](#running-and-building)
 - [Project structure](#project-structure)
 - [Using SwagUI in your project](#using-swagui-in-your-project)
 - [Buttons](#buttons)
+- [Customizing buttons](#customizing-buttons)
 - [Tabs](#tabs)
 - [Text input](#text-input)
+- [Password input](#password-input)
+- [Select](#select)
+- [Multi-select](#multi-select)
+- [Checkboxes](#checkboxes)
+- [Radio buttons](#radio-buttons)
+- [File picker](#file-picker)
+- [Drag and drop](#drag-and-drop)
+- [Setting up file selection](#setting-up-file-selection)
 - [Textarea](#textarea)
 - [Dynamic search](#dynamic-search)
 - [Key-code-input](#key-code-input)
@@ -103,10 +126,10 @@ SwagUI/
 
 | File | Purpose |
 | --- | --- |
-| `ui/swag.slint` | Shared theme, components, and `InputLogic` |
+| `ui/swag.slint` | Shared theme, components, `InputLogic`, and `CodeLogic` |
 | `ui/icons.slint` | Named `MynaIcons` images and the `MynaIcons.all` model |
 | `ui/app-window.slint` | Component gallery and usage examples |
-| `src/main.rs` | Application entry point, input handlers, search, and tests |
+| `src/main.rs` | Application entry point, input handlers, syntax highlighting, search, and tests |
 | `build.rs` | Slint build configuration |
 | `Cargo.lock` | Dependency lockfile |
 
@@ -115,7 +138,8 @@ SwagUI/
 1. Copy `ui/swag.slint`, `ui/icons.slint`, and the `assets` directory. Keep `ui` and `assets` next to each other.
 2. Add the dependencies from `Cargo.toml` and the build configuration from `build.rs`.
 3. Create your window and import the components you need.
-4. For `SwagKeyCodeInput` and `SwagMaskedInput`, also [set up InputLogic](#setting-up-inputlogic).
+4. For `SwagKeyCodeInput`, `SwagMaskedInput`, and `SwagMultiSelect`, also [set up InputLogic](#setting-up-inputlogic).
+5. For `SwagFileButton` and `SwagDropZone`, [set up file selection](#setting-up-file-selection).
 
 Dependencies:
 
@@ -197,6 +221,14 @@ Examples that inherit `VerticalLayout` or `HorizontalLayout` are reusable child 
 | `size` | `ButtonSize` | `regular` | `regular` or `small` |
 | `enabled` | `bool` | `true` | Whether the button can be activated |
 | `compact` | `bool` | `false` | Show only the icon |
+| `stretch` | `bool` | `false` | Allow any size or style to fill its layout column |
+| `font-family` | `string` | `"Onest"` | Label font |
+| `font-size` | `length` | `15px`, small `14px` | Label size |
+| `foreground` | `color` | From kind and enabled state | Label and icon color |
+| `icon-size` | `length` | From size and compact mode | Icon size |
+| `icon-spacing` | `length` | `9px`, small `6px` | Gap between icon and label |
+| `horizontal-padding` | `length` | From size and kind | Left and right padding |
+| `border-radius` | `length` | Half the height, `10px` for ghost | Corner radius |
 | `has-focus` | `bool`, output | — | Whether the button has focus |
 | `pressed` | `bool`, output | — | Whether it is pressed with a pointer or keyboard |
 
@@ -252,7 +284,38 @@ export component ButtonExamples inherits HorizontalLayout {
 
 The default height is 48 px. Use `size: small;` for 36 px buttons with 14 px horizontal padding and content-based width. Icon-only small buttons are 36 × 36 px. Icons are 19 px alongside text and 22 px in `compact` mode, or 17 px and 20 px with `small`. `ghost` uses 6 px padding, or 4 px with `small`. Set `text` on icon-only buttons to provide an accessible name.
 
+Use `border-radius: 12px;` for less rounded buttons. Both sizes support every `kind`.
+
 Enter and Space activate the button. Pointer clicks do not display the keyboard focus ring.
+
+### Customizing buttons
+
+All button variants, including icon buttons and `SwagFileButton`, can be customized on top of their existing style. Set `stretch: true;` to fill a grid cell or layout column, including small and ghost buttons.
+
+Override `width`, `height`, `min-width`, `max-width`, `border-radius`, `background`, and `border-color`, or use the font, padding, and icon properties above.
+
+```slint
+import { SwagButton } from "swag.slint";
+import { MynaIcons } from "icons.slint";
+
+export component CustomButtonExample inherits VerticalLayout {
+    SwagButton {
+        text: "Save changes";
+        icon: MynaIcons.check;
+        kind: blue;
+        size: small;
+        stretch: true;
+        height: 56px;
+        font-size: 18px;
+        icon-size: 24px;
+        icon-spacing: 12px;
+        horizontal-padding: 28px;
+        border-radius: 12px;
+        background: #4361ee;
+        foreground: #ffffff;
+    }
+}
+```
 
 ## Tabs
 
@@ -298,6 +361,8 @@ Tabs have equal widths, and the indicator follows size changes. Left and Right s
 | `text` | `string`, read/write | `""` | Current content |
 | `enabled` | `bool` | `true` | Whether the field is enabled |
 | `read-only` | `bool` | `false` | Prevent editing |
+| `type` | `InputType` | `text` | `text`, `password`, `number`, `decimal`, or `search` |
+| `with-eye-hide` | `bool` | `false` | Show a reveal button for passwords |
 | `error` | `string` | `""` | Error message and red border |
 | `icon` | `image` | Empty image | Leading icon |
 | `multiline` | `bool` | `false` | Enable multiple lines |
@@ -358,6 +423,217 @@ export component InputExamples inherits VerticalLayout {
 ```
 
 Set `error` from your application's validation logic. The base input does not validate email addresses or other formats.
+
+## Password input
+
+Use `type: password;` to mask the value. Add `with-eye-hide: true;` for a show/hide icon. Read the original value from `text`.
+
+```slint
+import { SwagInput } from "swag.slint";
+
+export component PasswordExample inherits VerticalLayout {
+    SwagInput {
+        label: "Password";
+        placeholder: "Enter password";
+        type: password;
+        with-eye-hide: true;
+    }
+}
+```
+
+## Select
+
+`SwagSelect` opens a scrollable dropdown above the page content.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `label` | `string` | `""` |
+| `placeholder` | `string` | `"Select an option"` |
+| `options` | `[string]` | `[]` |
+| `current-index` | `int`, read/write | `-1` |
+| `value` | `string`, output | Selected option or `""` |
+| `enabled` | `bool` | `true` |
+| `error` | `string` | `""` |
+| `open` | `bool`, output | `false` |
+| `has-focus` | `bool`, output | `false` |
+
+Event: `selected(index: int)`. Methods: `show()`, `close()`, `choose(index: int)`.
+
+```slint
+import { SwagSelect } from "swag.slint";
+
+export component SelectExample inherits VerticalLayout {
+    out property <string> role: role-select.value;
+
+    role-select := SwagSelect {
+        label: "Role";
+        options: ["Designer", "Developer", "Product manager"];
+        current-index: 1;
+    }
+}
+```
+
+Enter, Space, or an arrow key opens the dropdown. Arrows, Home, and End move through options; Enter or Space selects. Escape or a click outside closes it.
+
+## Multi-select
+
+`SwagMultiSelect` uses the same dropdown and keeps it open while options are toggled. [Set up InputLogic](#setting-up-inputlogic) before using it.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `selected-indices` | `[int]`, read/write | `[]` |
+| `values` | `[string]`, output | Selected options |
+| `placeholder` | `string` | `"Select options"` |
+
+The `label`, `options`, `enabled`, `error`, `open`, and `has-focus` properties match `SwagSelect`. Handle `selection-changed(indices: [int])` for the updated selection. Use `choose(index)` to toggle an option.
+
+```slint
+import { SwagMultiSelect } from "swag.slint";
+export { InputLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
+
+export component MultiSelectExample inherits VerticalLayout {
+    out property <[string]> technologies: technologies-select.values;
+
+    technologies-select := SwagMultiSelect {
+        label: "Technologies";
+        options: ["Rust", "Slint", "TypeScript", "Python"];
+        selected-indices: [0, 1];
+    }
+}
+```
+
+Set `selected-indices: [];` to start with no selection. Assign an empty model at runtime to clear the selection.
+
+## Checkboxes
+
+`SwagCheckBox` toggles a boolean value.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `text` | `string` | `""` |
+| `checked` | `bool`, read/write | `false` |
+| `enabled` | `bool` | `true` |
+| `has-focus` | `bool`, output | `false` |
+
+Event: `toggled(checked: bool)`. Method: `activate()`. Space and Enter toggle the focused checkbox.
+
+```slint
+import { SwagCheckBox } from "swag.slint";
+
+export component CheckboxExample inherits VerticalLayout {
+    in-out property <bool> remember-me: true;
+
+    SwagCheckBox {
+        text: "Remember me";
+        checked <=> root.remember-me;
+    }
+}
+```
+
+## Radio buttons
+
+`SwagRadioGroup` keeps one option selected.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `options` | `[string]` | `[]` |
+| `current-index` | `int`, read/write | `0` |
+| `value` | `string`, output | Selected option or `""` |
+| `enabled` | `bool` | `true` |
+
+Event: `selected(index: int)`. Arrows, Home, and End change the selection. Set `current-index: -1;` to start without a selection.
+
+```slint
+import { SwagRadioGroup } from "swag.slint";
+
+export component RadioExample inherits VerticalLayout {
+    out property <string> plan: plan-select.value;
+
+    plan-select := SwagRadioGroup {
+        options: ["Personal", "Team", "Enterprise"];
+        current-index: 1;
+    }
+}
+```
+
+For a custom layout, use `SwagRadioButton` with `text`, `checked`, and `enabled`. Its `toggled(true)` event requests selection; update your shared selection state in the handler.
+
+## File picker
+
+`SwagFileButton` opens the system file picker. It supports every `SwagButton` style and customization property.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `multiple` | `bool` | `false` |
+| `files` | `[string]`, read/write | `[]` |
+
+`files-selected(paths: [string])` returns the selected paths. `browse()` opens the picker; `clear()` clears the selection. Cancel keeps the previous selection.
+
+## Drag and drop
+
+`SwagDropZone` accepts dragged files and opens the file picker when clicked or activated with Enter or Space.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `files` | `[string]`, read/write | `[]` |
+| `multiple` | `bool` | `true` |
+| `enabled` | `bool` | `true` |
+| `has-drag` | `bool`, output | `false` |
+| `height` | `length` | `164px` |
+
+Event: `files-selected(paths: [string])`. Methods: `browse()`, `clear()`, `receive(paths: [string])`. With `multiple: false;`, only the first dropped file is selected.
+
+```slint
+import { SwagTheme, SwagFileButton, SwagDropZone } from "swag.slint";
+export { FileLogic } from "swag.slint";
+
+export component FileExample inherits Window {
+    preferred-width: 640px;
+    preferred-height: 340px;
+    background: SwagTheme.background;
+    callback files-picked([string]);
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        alignment: start;
+
+        SwagFileButton {
+            multiple: true;
+            size: small;
+            files-selected(paths) => { root.files-picked(paths); }
+        }
+        SwagDropZone {
+            files-selected(paths) => { root.files-picked(paths); }
+        }
+    }
+}
+```
+
+## Setting up file selection
+
+Add these dependencies for the file controls:
+
+```toml
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "accessibility", "raw-window-handle-06", "unstable-winit-030", "compat-1-18"] }
+rfd = "=0.17.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+```
+
+Export `FileLogic` from your root `.slint` file, as above. Copy `file_model()`, `file_label()`, `file_drag_position()`, `initialize_file_drop()`, and `initialize_file_logic()` from `src/main.rs`. Replace `AppWindow` in the initializers with your root component name.
+
+```rust
+use slint::Model;
+
+let window = FileExample::new()?;
+initialize_file_logic(&window);
+window.run()
+```
+
+The gallery already initializes file selection. Components return paths; handle `files-selected` to read or process the files in your application.
 
 ## Textarea
 
@@ -539,14 +815,16 @@ Use `X` and nonnumeric separators. Fixed country-code digits in the mask are not
 
 ## Setting up InputLogic
 
-The gallery already initializes `InputLogic`. When using code or masked inputs in another application:
+The gallery already initializes `InputLogic`. When using code inputs, masked inputs, or multi-selects in another application:
 
 1. Export the types from your root `.slint` file, as shown in the examples above.
-2. Copy `code_character_allowed()`, `edit_code()`, `edit_mask()`, and `initialize_input_logic()` from `src/main.rs`.
+2. Copy `code_character_allowed()`, `edit_code()`, `edit_mask()`, `toggle_selection()`, and `initialize_input_logic()` from `src/main.rs`.
 3. Replace `AppWindow` in the `initialize_input_logic()` signature with your generated root component's name.
 4. Initialize the handlers after creating the window and before calling `run()`.
 
 ```rust
+use slint::Model;
+
 let window = AppWindow::new()?;
 initialize_input_logic(&window);
 window.run()
@@ -689,7 +967,7 @@ export component CodeExample inherits Window {
 }
 ```
 
-For syntax highlighting, copy `code_tokens()`, `highlight_code()`, and `initialize_code_logic()` from `src/main.rs`. Replace `AppWindow` in the initializer with your root component name, then initialize it before `run()`:
+For syntax highlighting, copy `code_language()`, `code_tokens()`, `highlight_code()`, and `initialize_code_logic()` from `src/main.rs`. Replace `AppWindow` in the initializer with your root component name, then initialize it before `run()`:
 
 ```rust
 let window = CodeExample::new()?;
@@ -697,7 +975,24 @@ initialize_code_logic(&window);
 window.run()
 ```
 
-Supported languages: `rust` (or `rs`), `slint`, and `json`. Other values display plain code. Without initialization, code remains selectable and copyable without highlighting.
+Set `language` to one of these values:
+
+| Language | Values |
+| --- | --- |
+| Rust | `rust`, `rs` |
+| Slint | `slint` |
+| JSON | `json` |
+| CSS | `css` |
+| HTML | `html`, `htm` |
+| JavaScript | `javascript`, `js` |
+| TypeScript | `typescript`, `ts` |
+| JSX and TSX | `jsx`, `tsx` |
+| C++ | `cpp`, `c++`, `cxx` |
+| Go | `go`, `golang` |
+
+HTML `<style>` and `<script>` blocks use CSS and JavaScript highlighting. JSX and TSX support tags, attributes, and embedded expressions.
+
+Language names are case-insensitive. Other values display plain code. Without initialization, code remains selectable and copyable without highlighting.
 
 ## MynaUI icons
 

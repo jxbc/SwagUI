@@ -1,8 +1,8 @@
 import { ScrollView } from "std-widgets.slint";
-import { SwagTheme, SwagButton, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, InputLogic } from "swag.slint";
+import { SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, InputLogic, FileLogic } from "swag.slint";
 import { MynaIcons, MynaIcon } from "icons.slint";
 
-export { InputLogic, CodeLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
+export { InputLogic, CodeLogic, FileLogic, CodeInputMode, CodeEdit, MaskEdit } from "swag.slint";
 export { MynaIcons, MynaIcon } from "icons.slint";
 
 component Caption inherits Text {
@@ -44,6 +44,32 @@ export component AppWindow inherits Window {
     private property <image> empty-icon;
     private property <int> icon-columns: max(1, floor((root.width - 80px) / 120px));
     private property <MynaIcon> selected-icon: { name: "home", source: MynaIcons.home };
+    private property <[[{ text: string, kind: ButtonKind, icon: image }]]> button-examples: [
+        [
+            { text: "Solid", kind: ButtonKind.solid, icon: MynaIcons.plus },
+            { text: "Soft", kind: ButtonKind.soft, icon: MynaIcons.arrow-right },
+            { text: "Muted", kind: ButtonKind.muted, icon: MynaIcons.arrow-left },
+            { text: "Glass", kind: ButtonKind.glass, icon: MynaIcons.eye }
+        ],
+        [
+            { text: "Success", kind: ButtonKind.success, icon: MynaIcons.check },
+            { text: "Danger", kind: ButtonKind.danger, icon: MynaIcons.x },
+            { text: "Blue", kind: ButtonKind.blue, icon: MynaIcons.send },
+            { text: "Ghost", kind: ButtonKind.ghost, icon: MynaIcons.dots }
+        ]
+    ];
+
+    private property <[{ title: string, language: string, code: string }]> code-examples: [
+        { title: "main.rs", language: "rust", code: "fn main() -> Result<(), slint::PlatformError> {\n    let window = AppWindow::new()?;\n    window.on_save(|| {\n        println!(\"Changes saved\");\n    });\n    window.run()\n}" },
+        { title: "app.slint", language: "slint", code: "import { SwagButton } from \"swag.slint\";\n\nexport component AppWindow inherits Window {\n    width: 480px;\n    height: 320px;\n\n    SwagButton {\n        text: \"Save changes\";\n        kind: success;\n    }\n}" },
+        { title: "config.json", language: "json", code: "{\n    \"name\": \"SwagUI\",\n    \"theme\": \"dark\",\n    \"version\": 2,\n    \"autosave\": true,\n    \"components\": [\"Buttons\", \"Alerts\", \"Code\"]\n}" },
+        { title: "styles.css", language: "css", code: ".button:hover {\n    color: #ffffff;\n    background-color: #2563eb;\n    padding: 12px 20px;\n    border-radius: 12px;\n    transition: background 160ms;\n}" },
+        { title: "index.html", language: "html", code: "<section class=\"project\">\n    <h1>SwagUI</h1>\n    <button type=\"button\" data-action=\"save\">\n        Save changes\n    </button>\n</section>" },
+        { title: "project.js", language: "javascript", code: "export function createProject(name = 'Untitled') {\n    const project = { name, enabled: true }\n    return project\n}\n\nconst project = createProject('SwagUI')\nconsole.log(project.name)" },
+        { title: "SaveButton.tsx", language: "tsx", code: "type ButtonProps = {\n    label: string\n    onClick: () => void\n}\n\nexport function SaveButton({ label, onClick }: ButtonProps) {\n    return (\n        <button className=\"primary\" onClick={onClick}>\n            {label}\n        </button>\n    )\n}" },
+        { title: "main.cpp", language: "cpp", code: "#include <iostream>\n#include <string>\n\nint main() {\n    const std::string name = \"SwagUI\";\n    std::cout << name << std::endl;\n    return 0;\n}" },
+        { title: "main.go", language: "go", code: "package main\n\nimport \"fmt\"\n\nfunc main() {\n    name := \"SwagUI\"\n    fmt.Println(name)\n}" }
+    ];
 
     animate alert-reveal { duration: SwagTheme.motion; easing: ease-out; }
 
@@ -205,6 +231,28 @@ export component AppWindow inherits Window {
                 }
             }
 
+            for variant in [
+                { title: "Small buttons", small: true },
+                { title: "Rounded buttons", small: false }
+            ]: VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: variant.title; }
+
+                for row in root.button-examples: HorizontalLayout {
+                    alignment: start;
+                    spacing: 12px;
+                    for item in row: SwagButton {
+                        text: item.text;
+                        icon: item.icon;
+                        kind: item.kind;
+                        size: variant.small ? ButtonSize.small : ButtonSize.regular;
+                        border-radius: variant.small ? (item.kind == ButtonKind.ghost ? 10px : self.height / 2) : 12px;
+                        enabled: root.controls-enabled;
+                        clicked => { root.last-action = item.text; }
+                    }
+                }
+            }
+
             HorizontalLayout {
                 spacing: 28px;
 
@@ -297,6 +345,85 @@ export component AppWindow inherits Window {
                         mask: "XXX-XXX-XXX";
                         enabled: root.controls-enabled;
                     }
+                    SwagInput {
+                        width: root.column-width;
+                        label: "Password";
+                        placeholder: "Enter password";
+                        type: password;
+                        enabled: root.controls-enabled;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 20px;
+
+                    SwagSelect {
+                        width: root.column-width;
+                        label: "Select";
+                        placeholder: "Choose a role";
+                        options: ["Designer", "Developer", "Product manager", "Researcher", "Writer", "Marketing", "Other"];
+                        enabled: root.controls-enabled;
+                    }
+                    SwagMultiSelect {
+                        width: root.column-width;
+                        label: "Multi-select";
+                        placeholder: "Choose technologies";
+                        options: ["Rust", "Slint", "TypeScript", "JavaScript", "Python", "C++", "Go", "Swift"];
+                        selected-indices: [0, 1];
+                        enabled: root.controls-enabled;
+                    }
+                    SwagInput {
+                        width: root.column-width;
+                        label: "Password with toggle";
+                        placeholder: "Enter password";
+                        type: password;
+                        with-eye-hide: true;
+                        enabled: root.controls-enabled;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
+                HorizontalLayout {
+                    alignment: space-between;
+                    SectionTitle { text: "Files"; vertical-alignment: center; }
+                    file-picker := SwagFileButton {
+                        multiple: true;
+                        size: small;
+                        enabled: root.controls-enabled;
+                    }
+                }
+                if file-picker.files.length > 0: Caption { text: FileLogic.label(file-picker.files); }
+                SwagDropZone {
+                    enabled: root.controls-enabled && !modal.open;
+                    files-selected(paths) => { root.last-action = FileLogic.label(paths); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 28px;
+
+                VerticalLayout {
+                    spacing: 12px;
+                    SectionTitle { text: "Checkboxes"; }
+                    alignment: start;
+                    SwagCheckBox { text: "Remember me"; checked: true; enabled: root.controls-enabled; }
+                    SwagCheckBox { text: "Send notifications"; enabled: root.controls-enabled; }
+                    SwagCheckBox { text: "Unavailable"; checked: true; enabled: false; }
+                }
+
+                VerticalLayout {
+                    spacing: 12px;
+                    SectionTitle { text: "Radio buttons"; }
+                    alignment: start;
+                    SwagRadioGroup {
+                        options: ["Personal", "Team", "Enterprise"];
+                        current-index: 1;
+                        enabled: root.controls-enabled;
+                    }
+                    SwagRadioButton { text: "Unavailable"; enabled: false; }
                 }
             }
 
@@ -560,17 +687,25 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     alignment: space-between;
                     SectionTitle { text: "Code"; vertical-alignment: center; }
-                    code-language := SwagTabs {
-                        tabs: ["Rust", "Slint", "JSON"];
-                        width: 270px;
-                        enabled: root.controls-enabled;
+                    ScrollView {
+                        height: 60px;
+                        min-width: 0px;
+                        horizontal-scrollbar-policy: as-needed;
+                        vertical-scrollbar-policy: always-off;
+                        content-width: max(self.visible-width, 810px);
+                        content-height: 48px;
+                        code-language := SwagTabs {
+                            width: parent.content-width;
+                            tabs: ["Rust", "Slint", "JSON", "CSS", "HTML", "JavaScript", "TSX", "C++", "Go"];
+                            enabled: root.controls-enabled;
+                        }
                     }
                 }
 
                 SwagCode {
-                    title: code-language.current-index == 0 ? "main.rs" : code-language.current-index == 1 ? "app.slint" : "config.json";
-                    language: code-language.current-index == 0 ? "rust" : code-language.current-index == 1 ? "slint" : "json";
-                    code: code-language.current-index == 0 ? "fn main() -> Result<(), slint::PlatformError> {\n    let window = AppWindow::new()?;\n    window.on_save(|| {\n        println!(\"Changes saved\");\n    });\n    window.run()\n}" : code-language.current-index == 1 ? "import { SwagButton } from \"swag.slint\";\n\nexport component AppWindow inherits Window {\n    width: 480px;\n    height: 320px;\n\n    SwagButton {\n        text: \"Save changes\";\n        kind: success;\n    }\n}" : "{\n    \"name\": \"SwagUI\",\n    \"theme\": \"dark\",\n    \"version\": 2,\n    \"autosave\": true,\n    \"components\": [\"Buttons\", \"Alerts\", \"Code\"]\n}";
+                    title: root.code-examples[code-language.current-index].title;
+                    language: root.code-examples[code-language.current-index].language;
+                    code: root.code-examples[code-language.current-index].code;
                     copied => { root.last-action = "Code copied"; }
                 }
             }
