@@ -1851,7 +1851,7 @@ export component SwagSelect inherits VerticalLayout {
                             width: option-list.visible-width;
                             height: 40px;
                             border-radius: 8px;
-                            background: self.selected || root.highlighted-index == index ? SwagTheme.selection : option-touch.pressed ? SwagTheme.muted : option-touch.has-hover ? SwagTheme.hover : transparent;
+                            background: option-touch.pressed ? SwagTheme.muted : option-touch.has-hover ? SwagTheme.hover : root.highlighted-index == index ? SwagTheme.raised : transparent;
                             animate background { duration: SwagTheme.motion; }
                             accessible-role: list-item;
                             accessible-label: option;
@@ -1866,8 +1866,8 @@ export component SwagSelect inherits VerticalLayout {
                                 height: 20px;
                                 border-radius: 6px;
                                 border-width: 1px;
-                                border-color: parent.selected ? SwagTheme.selection-foreground : #595151;
-                                background: parent.selected ? SwagTheme.selection : SwagTheme.surface;
+                                border-color: parent.selected ? #6d9dff : #595151;
+                                background: parent.selected ? SwagTheme.accent : SwagTheme.surface;
                                 if parent.selected: Image {
                                     x: 3px;
                                     y: 3px;
@@ -1882,7 +1882,7 @@ export component SwagSelect inherits VerticalLayout {
                                 width: parent.width - self.x - 36px;
                                 height: 100%;
                                 text: option;
-                                color: parent.selected || root.highlighted-index == index ? SwagTheme.selection-foreground : SwagTheme.foreground;
+                                color: SwagTheme.foreground;
                                 font-family: SwagTheme.font-family;
                                 font-size: 14px;
                                 vertical-alignment: center;
@@ -1894,7 +1894,7 @@ export component SwagSelect inherits VerticalLayout {
                                 width: 16px;
                                 height: 16px;
                                 source: MynaIcons.check;
-                                colorize: SwagTheme.selection-foreground;
+                                colorize: #8cb7ff;
                             }
                             option-touch := TouchArea {
                                 enabled: root.interactive;
