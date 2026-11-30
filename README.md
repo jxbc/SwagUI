@@ -1,6 +1,6 @@
 # SwagUI - Slint (Rust) UI Components
 
-A Slint and Rust UI kit with customizable themes, the Onest typeface, 160 MynaUI icons, and an interactive component gallery.
+A Slint and Rust UI kit with customizable themes, the Onest typeface, 2622 MynaUI icons, and an interactive component gallery.
 
 ![SwagUI component gallery](docs/screenshots/swag-ui.png)
 
@@ -45,13 +45,13 @@ export component ProjectForm inherits VerticalLayout {
 | [Alerts](#alerts) | Neutral, info, success, warning, danger, dismissible notifications |
 | [Code](#code) | Syntax highlighting, text selection, scrolling, one-click copying |
 | [Sliders and numbers](#sliders) | Standard and Liquid sliders, numeric stepper |
-| [Loading](#progress-and-loading) | Progress bars, spinner, button loading state |
+| [Loading](#progress-and-loading) | Linear and circular progress bars, spinner, button loading state |
 | [Labels](#badges-and-chips) | Badges, selectable and removable chips, tooltips |
 | [Menus and overlays](#menus) | Actions, context menus, popover, drawer, bottom sheet |
 | [Data views](#lists) | Virtualized lists, sortable tables, TreeView |
 | [Date and time](#date-and-time) | Calendar and time pickers |
 | [Theme](#theme-configuration) | Runtime colors, accent, light/dark mode, typography, radii |
-| [MynaUI icons](#mynaui-icons) | 160 icons with a searchable gallery |
+| [MynaUI icons](#mynaui-icons) | 2622 icons with a searchable gallery |
 
 ## Contents
 
@@ -528,6 +528,7 @@ Enter, Space, or an arrow key opens the dropdown. Arrows, Home, and End move thr
 | --- | --- | --- |
 | `selected-indices` | `[int]`, read/write | `[]` |
 | `values` | `[string]`, output | Selected options |
+| `show-badges` | `bool` | `false` |
 | `placeholder` | `string` | `"Select options"` |
 
 The `label`, `options`, `enabled`, `error`, `open`, and `has-focus` properties match `SwagSelect`. Handle `selection-changed(indices: [int])` for the updated selection. Use `choose(index)` to toggle an option.
@@ -545,6 +546,8 @@ export component MultiSelectExample inherits VerticalLayout {
     }
 }
 ```
+
+Set `show-badges: true;` to display selected options as badges inside the field. Badges wrap onto new lines when needed. The default displays a selection count.
 
 Set `selected-indices: [];` to start with no selection. Assign an empty model at runtime to clear the selection.
 
@@ -1038,7 +1041,7 @@ Language names are case-insensitive. Other values display plain code.
 
 ## MynaUI icons
 
-The kit includes 160 SVG icons: 128 outline and 32 solid. Find their names in `ui/icons.slint` and the files in `assets/icons` and `assets/icons/solid`.
+The kit includes 2622 SVG icons: 1311 outline and 1311 solid. Find their names in `ui/icons.slint` and the files in `assets/icons` and `assets/icons/solid`.
 
 ```slint
 import { SwagButton, SwagInput, MynaIcons } from "@swagui";
@@ -1084,7 +1087,7 @@ export component IconExamples inherits HorizontalLayout {
 
 For a standalone `Image`, set `width`, `height`, and `colorize`. Buttons and inputs apply their own icon sizing and color.
 
-Search icons by name at the bottom of the gallery. Select an icon to see `icon: MynaIcons.<name>;`. See `main()` and `filter_icons()` for a Rust example using `MynaIcons.all`.
+Search icons by name at the bottom of the gallery, or use the arrows to browse pages. Select an icon to see `icon: MynaIcons.<name>;`. See `main()` and `filter_icons()` for a Rust example using `MynaIcons.all`.
 
 To add another MynaUI icon:
 
@@ -1282,24 +1285,30 @@ export component Quantity inherits VerticalLayout {
 
 `SwagProgress` takes `value`, `minimum` (0), `maximum` (100), `indeterminate` (false), and `tint` (the theme accent). Its default height is 6px.
 
+`SwagCircularProgress` takes `value`, `minimum` (0), `maximum` (100), `tint`, and `stroke-width` (4px). Its default size is 48px. Set `width` and `height` to resize it.
+
 `SwagSpinner` takes `running` (true), `tint`, and `stroke-width` (2px). Its default size is 24px. Bind `running` or `indeterminate` to the application's loading state.
 
 Every `SwagButton` supports `loading: true`. While loading, a spinner replaces the content, the button keeps its size, and mouse and keyboard activation are blocked.
 
 ```slint
-import { SwagButton, SwagProgress, SwagSpinner } from "@swagui";
+import { SwagButton, SwagProgress, SwagCircularProgress, SwagSpinner } from "@swagui";
 
 export component Upload inherits VerticalLayout {
     in property <bool> busy: false;
     in property <float> progress: 0;
     callback upload;
     SwagProgress { value: root.progress; }
+    SwagProgress { indeterminate: root.busy; }
+    SwagCircularProgress { value: root.progress; }
     SwagSpinner { running: root.busy; }
     SwagButton { text: "Upload"; kind: blue; loading: root.busy; clicked => { root.upload(); } }
 }
 ```
 
 ## Tooltip
+
+Hover gallery examples to see the component name, import, key parameters, events, and methods. API hints include inherited members. Set `api-help: false` to hide a component's API hint, or `api-name` to describe the component opened by a trigger.
 
 Set `tooltip` on `SwagButton`, including icon and file buttons:
 
@@ -1311,14 +1320,35 @@ export component Help inherits HorizontalLayout {
 }
 ```
 
-For other elements, put `SwagTooltip` inside Slint's `Tooltip`:
+For other elements, add `Tooltip` after the content and place `SwagTooltip` in a layout:
 
 ```slint
 import { SwagTooltip } from "@swagui";
 
 export component Status inherits Rectangle {
     width: 32px; height: 32px;
-    Tooltip { SwagTooltip { text: "Connected"; } }
+    Tooltip { HorizontalLayout { SwagTooltip { text: "Connected"; } } }
+}
+```
+
+For a detailed tooltip, use `title`, `text`, `usage`, `parameters`, `events`, and `methods`. Empty sections are hidden.
+
+```slint
+import { SwagTooltip } from "@swagui";
+
+export component Help inherits Rectangle {
+    width: 160px; height: 36px;
+    Tooltip {
+        HorizontalLayout {
+            SwagTooltip {
+                title: "SwagButton";
+                usage: "SwagButton { text: \"Save\"; kind: blue; }";
+                parameters: "enabled: bool\nloading: bool";
+                events: "clicked()";
+                methods: "focus-from-keyboard()";
+            }
+        }
+    }
 }
 ```
 
@@ -1367,7 +1397,7 @@ export component Actions inherits Window {
 }
 ```
 
-`SwagContextMenu` wraps content and provides `items` and `triggered(index, id)`. Right-click or Shift+F10 opens the platform's context menu. It supports labels, icons, and disabled actions; separator records are skipped. Left-clicks still reach the content.
+`SwagContextMenu` wraps content and opens a styled `SwagMenu` on right-click, the Menu key, or Shift+F10. It supports the same items, icons, shortcuts, separators, and destructive actions. Properties: `enabled`, `menu-width`, `popup-max-height`, and read-only `open`. Methods: `show-at(x, y)` with local coordinates and `close()`. Events: `triggered(index, id)`, `opened()`, `closed()`. Left-clicks still reach the content.
 
 ```slint
 import { SwagContextMenu } from "@swagui";
@@ -1486,14 +1516,14 @@ Click to open the calendar. Use the header arrows or Page Up/Down for months, ar
 
 `SwagTimePicker.value` is a read/write `SwagTime` with `hour` (0–23) and `minute` (0–59). It defaults to the current time. Set `minute-step` (default 1) for minute increments. Events: `selected(time: SwagTime)`, `opened()`, `closed()`. Methods: `show()`, `close()`, `confirm()`.
 
-Both pickers support `enabled`, outside-click dismissal, and Escape.
+Both pickers support `enabled`, outside-click dismissal, and Escape. Set `size: small` for a compact 36px opening button; `size: regular` is the default. You can also set `width` and `height`.
 
 ```slint
 import { SwagDatePicker, SwagTimePicker } from "@swagui";
 
 export component Schedule inherits HorizontalLayout {
-    SwagDatePicker { value: { year: 2026, month: 11, day: 29 }; }
-    SwagTimePicker { value: { hour: 10, minute: 30 }; minute-step: 5; }
+    SwagDatePicker { size: small; value: { year: 2026, month: 11, day: 29 }; }
+    SwagTimePicker { size: small; value: { hour: 10, minute: 30 }; minute-step: 5; }
 }
 ```
 
@@ -1505,6 +1535,7 @@ Set shared tokens from the application. Components react to changes at runtime.
 | --- | --- |
 | `light` | `false`, switches default light/dark colors |
 | `accent`, `accent-foreground` | `#2563eb`, `#ffffff` |
+| `selection`, `selection-foreground` | `#375fb0`, `#ffffff` |
 | `background`, `surface`, `raised`, `border` | Application and component surfaces |
 | `foreground`, `secondary`, `placeholder`, `danger` | Text and status colors |
 | `radius` | `16px`, fields and panels |

@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
+import { SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
 
 component Caption inherits Text {
     color: SwagTheme.secondary;
@@ -376,6 +376,12 @@ export component AppWindow inherits Window {
     private property <bool> small-modal: false;
     private property <image> empty-icon;
     private property <int> icon-columns: max(1, floor((root.catalogue-width - 80px) / 120px));
+    private property <int> icon-page: 0;
+    private property <int> icon-page-size: root.icon-columns * 6;
+    private property <int> icon-page-count: max(1, floor((root.icon-items.length + root.icon-page-size - 1) / root.icon-page-size));
+    private property <int> visible-icon-count: min(root.icon-page-size, max(0, root.icon-items.length - root.icon-page * root.icon-page-size));
+    changed icon-items => { root.icon-page = 0; }
+    changed icon-page-count => { root.icon-page = min(root.icon-page, root.icon-page-count - 1); }
     private property <MynaIcon> selected-icon: { name: "home", source: MynaIcons.home };
     private property <[[{ text: string, kind: ButtonKind, icon: image }]]> button-examples: [
         [
@@ -744,6 +750,18 @@ export component AppWindow inherits Window {
                         enabled: root.controls-enabled;
                     }
                 }
+                HorizontalLayout {
+                    alignment: start;
+                    SwagMultiSelect {
+                        width: root.column-width;
+                        label: "Multi-select with badges";
+                        placeholder: "Choose technologies";
+                        options: ["Rust", "Slint", "TypeScript", "JavaScript", "Python", "C++", "Go", "Swift"];
+                        selected-indices: [0, 1];
+                        show-badges: true;
+                        enabled: root.controls-enabled;
+                    }
+                }
             }
 
             VerticalLayout {
@@ -874,9 +892,27 @@ export component AppWindow inherits Window {
                 }
                 HorizontalLayout {
                     spacing: 20px;
-                    VerticalLayout { width: root.column-width; spacing: 16px; Caption { text: "Determinate"; } SwagProgress { value: root.demo-progress; } Caption { text: "\{root.demo-progress}%"; } }
-                    VerticalLayout { width: root.column-width; spacing: 16px; Caption { text: "Indeterminate"; } SwagProgress { indeterminate: root.demo-loading; value: 0; } Rectangle { height: 24px; SwagSpinner { width: 22px; height: 22px; running: root.demo-loading; } } }
-                    VerticalLayout { width: root.column-width; spacing: 8px; Caption { text: "Loading button"; } SwagButton { text: "Save project"; kind: blue; loading: root.demo-loading; enabled: root.controls-enabled; clicked => { root.start-loading(); } } }
+                    VerticalLayout { width: root.column-width; alignment: start; spacing: 16px; Caption { text: "Determinate"; } SwagProgress { value: root.demo-progress; } Caption { text: "\{root.demo-progress}%"; } }
+                    VerticalLayout { width: root.column-width; alignment: start; spacing: 16px; Caption { text: "Indeterminate"; } SwagProgress { indeterminate: true; } }
+                    VerticalLayout { width: root.column-width; alignment: start; spacing: 8px; Caption { text: "Loading button"; } SwagButton { text: "Save project"; kind: blue; loading: root.demo-loading; enabled: root.controls-enabled; clicked => { root.start-loading(); } } }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 20px;
+                    VerticalLayout {
+                        width: root.column-width; spacing: 16px;
+                        Caption { text: "Circular progress"; }
+                        HorizontalLayout {
+                            alignment: start; spacing: 12px;
+                            SwagCircularProgress { value: root.demo-progress; }
+                            Caption { text: "\{root.demo-progress}%"; vertical-alignment: center; }
+                        }
+                    }
+                    VerticalLayout {
+                        width: root.column-width; spacing: 16px;
+                        Caption { text: "Spinner"; }
+                        Rectangle { height: 48px; SwagSpinner { y: (parent.height - self.height) / 2; } }
+                    }
                 }
             }
 
@@ -907,11 +943,11 @@ export component AppWindow inherits Window {
                 SectionTitle { text: "Menus and overlays"; }
                 HorizontalLayout {
                     alignment: start; spacing: 12px;
-                    actions-button := SwagButton { text: "Actions"; size: small; icon: MynaIcons.chevron-down; enabled: root.controls-enabled; clicked => { actions-menu.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
-                    palette-button := SwagButton { text: "Palette"; size: small; icon: MynaIcons.swatches; enabled: root.controls-enabled; clicked => { palette-popover.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
-                    SwagButton { text: "Open drawer"; size: small; enabled: root.controls-enabled; clicked => { details-drawer.open = true; } }
-                    SwagButton { text: "Bottom sheet"; size: small; enabled: root.controls-enabled; clicked => { playback-sheet.open = true; } }
-                    SwagButton { text: "Information"; icon: MynaIcons.info-circle; compact: true; kind: ghost; size: small; tooltip: "Project information"; enabled: root.controls-enabled; }
+                    actions-button := SwagButton { api-name: "SwagMenu"; text: "Actions"; size: small; icon: MynaIcons.chevron-down; enabled: root.controls-enabled; clicked => { actions-menu.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
+                    palette-button := SwagButton { api-name: "SwagPopover"; text: "Palette"; size: small; icon: MynaIcons.swatches; enabled: root.controls-enabled; clicked => { palette-popover.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
+                    SwagButton { text: "Open drawer"; api-name: "SwagDrawer"; size: small; enabled: root.controls-enabled; clicked => { details-drawer.open = true; } }
+                    SwagButton { text: "Bottom sheet"; api-name: "SwagBottomSheet"; size: small; enabled: root.controls-enabled; clicked => { playback-sheet.open = true; } }
+                    SwagButton { text: "Tooltip"; api-name: "SwagTooltip"; icon: MynaIcons.info-circle; kind: ghost; size: small; tooltip: "Project information"; enabled: root.controls-enabled; }
                 }
                 SwagContextMenu {
                     height: 76px; items: root.action-items; enabled: root.controls-enabled;
@@ -922,7 +958,7 @@ export component AppWindow inherits Window {
                             padding: 16px; spacing: 12px;
                             Rectangle { width: 24px; Image { y: (parent.height - self.height) / 2; source: MynaIcons.folder; width: 24px; height: 24px; colorize: SwagTheme.secondary; } }
                             Text { text: "Workspace"; color: SwagTheme.foreground; font-size: 15px; vertical-alignment: center; horizontal-stretch: 1; }
-                            Rectangle { width: context-badge.preferred-width; context-badge := SwagBadge { y: (parent.height - self.height) / 2; text: "Context menu"; } }
+                            Rectangle { width: context-badge.preferred-width; context-badge := SwagBadge { api-help: false; y: (parent.height - self.height) / 2; text: "Context menu"; } }
                         }
                     }
                 }
@@ -1101,7 +1137,7 @@ export component AppWindow inherits Window {
                     alignment: start;
                     spacing: 12px;
 
-                    default-modal-button := SwagButton {
+                    default-modal-button := SwagButton { api-name: "SwagModal";
                         text: "Default";
                         enabled: root.controls-enabled;
                         clicked => {
@@ -1110,7 +1146,7 @@ export component AppWindow inherits Window {
                             modal.open = true;
                         }
                     }
-                    confirmation-modal-button := SwagButton {
+                    confirmation-modal-button := SwagButton { api-name: "SwagModal";
                         text: "Confirmation";
                         kind: success;
                         enabled: root.controls-enabled;
@@ -1120,7 +1156,7 @@ export component AppWindow inherits Window {
                             modal.open = true;
                         }
                     }
-                    danger-modal-button := SwagButton {
+                    danger-modal-button := SwagButton { api-name: "SwagModal";
                         text: "Danger";
                         kind: danger;
                         enabled: root.controls-enabled;
@@ -1138,7 +1174,7 @@ export component AppWindow inherits Window {
                     alignment: start;
                     spacing: 12px;
 
-                    small-default-modal-button := SwagButton {
+                    small-default-modal-button := SwagButton { api-name: "SwagModal";
                         text: "Default";
                         icon: MynaIcons.check;
                         size: small;
@@ -1149,7 +1185,7 @@ export component AppWindow inherits Window {
                             modal.open = true;
                         }
                     }
-                    small-confirmation-modal-button := SwagButton {
+                    small-confirmation-modal-button := SwagButton { api-name: "SwagModal";
                         text: "Confirmation";
                         icon: MynaIcons.check;
                         size: small;
@@ -1161,7 +1197,7 @@ export component AppWindow inherits Window {
                             modal.open = true;
                         }
                     }
-                    small-danger-modal-button := SwagButton {
+                    small-danger-modal-button := SwagButton { api-name: "SwagModal";
                         text: "Danger";
                         icon: MynaIcons.trash;
                         size: small;
@@ -1284,6 +1320,16 @@ export component AppWindow inherits Window {
                         alignment: start;
                         SectionTitle { text: "MynaUI icons"; vertical-alignment: center; }
                         Caption { text: root.icon-items.length; vertical-alignment: center; }
+                        if root.icon-page-count > 1: Rectangle {
+                            width: icon-pages.preferred-width;
+                            icon-pages := HorizontalLayout {
+                                y: (parent.height - self.height) / 2; height: 28px;
+                                spacing: 6px;
+                                SwagButton { text: "Previous page"; tooltip: "Previous page"; icon: MynaIcons.chevron-left; compact: true; kind: ghost; size: small; enabled: root.icon-page > 0; clicked => { root.icon-page -= 1; } }
+                                Caption { text: "\{root.icon-page + 1} / \{root.icon-page-count}"; vertical-alignment: center; }
+                                SwagButton { text: "Next page"; tooltip: "Next page"; icon: MynaIcons.chevron-right; compact: true; kind: ghost; size: small; enabled: root.icon-page < root.icon-page-count - 1; clicked => { root.icon-page += 1; } }
+                            }
+                        }
                     }
 
                     SwagInput {
@@ -1321,18 +1367,19 @@ export component AppWindow inherits Window {
                 }
 
                 Rectangle {
-                    height: floor((root.icon-items.length + root.icon-columns - 1) / root.icon-columns) * 84px;
+                    height: floor((min(root.icon-items.length, root.icon-page-size) + root.icon-columns - 1) / root.icon-columns) * 84px;
 
-                    for item[index] in root.icon-items: Rectangle {
+                    for index in root.visible-icon-count: tile := Rectangle {
+                        private property <MynaIcon> item: root.icon-items[root.icon-page * root.icon-page-size + index];
                         x: Math.mod(index, root.icon-columns) * self.width;
                         y: floor(index / root.icon-columns) * 84px;
                         width: parent.width / root.icon-columns;
                         height: 84px;
                         border-radius: 12px;
-                        background: icon-touch.pressed ? #353030 : icon-touch.has-hover ? SwagTheme.raised : root.selected-icon.name == item.name ? SwagTheme.surface : transparent;
+                        background: icon-touch.pressed ? #353030 : icon-touch.has-hover ? SwagTheme.raised : root.selected-icon.name == tile.item.name ? SwagTheme.surface : transparent;
                         accessible-role: button;
-                        accessible-label: item.name;
-                        accessible-action-default => { root.selected-icon = item; }
+                        accessible-label: tile.item.name;
+                        accessible-action-default => { root.selected-icon = tile.item; }
                         animate background { duration: SwagTheme.motion; }
 
                         Image {
@@ -1340,7 +1387,7 @@ export component AppWindow inherits Window {
                             y: 12px;
                             width: 24px;
                             height: 24px;
-                            source: item.source;
+                            source: tile.item.source;
                             colorize: SwagTheme.foreground;
                             accessible-role: none;
                         }
@@ -1350,7 +1397,7 @@ export component AppWindow inherits Window {
                             y: 48px;
                             width: parent.width - 8px;
                             height: 20px;
-                            text: item.name;
+                            text: tile.item.name;
                             color: icon-touch.has-hover ? SwagTheme.foreground : SwagTheme.secondary;
                             animate color { duration: SwagTheme.motion; }
                             font-size: 11px;
@@ -1360,8 +1407,9 @@ export component AppWindow inherits Window {
                         }
 
                         icon-touch := TouchArea {
-                            clicked => { root.selected-icon = item; }
+                            clicked => { root.selected-icon = tile.item; }
                         }
+                        SwagApiHint { name: "MynaIcons." + tile.item.name; }
                     }
                 }
             }

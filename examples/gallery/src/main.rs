@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 slint::include_modules!();
+include!(concat!(env!("OUT_DIR"), "/component-help.rs"));
 
 use slint::Model;
 use slint::winit_030::{
@@ -166,6 +167,9 @@ fn main() -> Result<(), slint::PlatformError> {
         })
         .select()?;
     let window = AppWindow::new()?;
+    let api_help = window.global::<swag_ui::SwagApiHelp>();
+    api_help.on_describe(|name| describe_component(name.as_str()));
+    api_help.set_enabled(true);
     *paced_window.borrow_mut() = Some(window.as_weak());
     let weak_window = window.as_weak();
     window.on_search_edited(move |query| {
@@ -291,6 +295,52 @@ mod tests {
 
         settle();
         capture("widgets-dark");
+        move_to(100.0, 44.0);
+        capture("");
+        time.set(time.get() + Duration::from_millis(700));
+        let tooltip = capture("widgets-tooltip");
+        let tooltip_text_pixels = (52..95)
+            .flat_map(|y| (100..320).map(move |x| y * 1000 + x))
+            .filter(|index| {
+                let pixel = tooltip.as_slice()[*index];
+                pixel.r > 180 && pixel.g > 180 && pixel.b > 180
+            })
+            .count();
+        assert!(tooltip_text_pixels > 40, "Tooltip text is not visible");
+        assert!(
+            tooltip.as_slice()[80 * 1000 + 120].r > 20,
+            "Tooltip size does not include its content"
+        );
+        let backdrop = tooltip.as_slice()[72 * 1000 + 220];
+        assert_eq!(
+            tooltip.as_slice()[52 * 1000 + 100],
+            backdrop,
+            "Native tooltip frame is visible outside the rounded corner"
+        );
+        let button_api = super::describe_component("SwagButton");
+        assert!(button_api.parameters.contains("kind: ButtonKind"));
+        assert_eq!(button_api.events, "clicked()");
+        assert!(button_api.methods.contains("focus-from-keyboard()"));
+        assert!(!button_api.parameters.contains("api-help"));
+        let textarea_api = super::describe_component("SwagTextArea");
+        assert!(textarea_api.events.contains("edited(string)"));
+        assert!(textarea_api.methods.contains("select-all()"));
+        let help = window.global::<swag_ui::SwagApiHelp>();
+        help.on_describe(|name| super::describe_component(name.as_str()));
+        help.set_enabled(true);
+        move_to(980.0, 750.0);
+        capture("");
+        move_to(100.0, 44.0);
+        capture("");
+        time.set(time.get() + Duration::from_millis(700));
+        capture("widgets-api-tooltip");
+        move_to(930.0, 822.0);
+        capture("");
+        time.set(time.get() + Duration::from_millis(700));
+        capture("widgets-api-tooltip-edge");
+        help.set_enabled(false);
+        move_to(980.0, 750.0);
+        capture("");
         click(100.0, 44.0);
         assert_eq!(window.get_button_clicks(), 1);
         window.set_loading(true);
@@ -333,6 +383,9 @@ mod tests {
         assert_eq!(window.get_number_value(), 9.5);
         click(45.0, 192.0);
         assert!(window.get_chip_selected());
+        move_to(91.0, 192.0);
+        settle();
+        capture("widgets-chip-hover");
         click(100.0, 310.0);
         assert_eq!(window.get_list_selection(), 0);
         key(Key::DownArrow);
@@ -401,9 +454,17 @@ mod tests {
         press(120.0, 550.0, PointerEventButton::Right);
         release(120.0, 550.0, PointerEventButton::Right);
         capture("widgets-context-menu");
-        key(Key::DownArrow);
+        assert!(window.get_context_open());
         key(Key::Return);
         assert_eq!(window.get_context_action(), "open");
+        assert!(!window.get_context_open());
+        press(120.0, 550.0, PointerEventButton::Right);
+        release(120.0, 550.0, PointerEventButton::Right);
+        capture("");
+        key(Key::DownArrow);
+        key(Key::Return);
+        assert_eq!(window.get_context_action(), "remove");
+        assert!(!window.get_context_open());
         window.invoke_show_popover();
         assert!(window.get_popover_open());
         capture("widgets-popover");
@@ -456,8 +517,8 @@ mod tests {
 
     #[test]
     fn library_services_are_ready_without_application_setup() {
-        use slint::ComponentHandle;
         use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::{ComponentHandle, Model};
         use std::rc::Rc;
 
         struct TestPlatform {
@@ -484,6 +545,28 @@ mod tests {
         let window = super::AppWindow::new().unwrap();
         assert!(window.global::<swag_ui::InputLogic>().get_ready());
         assert!(window.global::<swag_ui::CodeLogic>().get_ready());
+        let icons = window.global::<swag_ui::MynaIcons>().get_all();
+        assert_eq!(icons.row_count(), 2622);
+        let mut names = std::collections::HashSet::new();
+        for icon in icons.iter() {
+            assert!(
+                names.insert(icon.name.to_string()),
+                "Duplicate icon: {}",
+                icon.name
+            );
+            let size = icon.source.size();
+            assert_eq!(
+                (size.width, size.height),
+                (24, 24),
+                "Invalid SVG: {}",
+                icon.name
+            );
+        }
+        assert!(names.contains("accessibility"));
+        assert!(names.contains("accessibility-solid"));
+        assert!(names.contains("component"));
+        assert!(names.contains("component-solid"));
+        window.set_icon_items(icons);
         let styled = window
             .global::<swag_ui::CodeLogic>()
             .invoke_highlight("fn main() {}".into(), "rust".into());

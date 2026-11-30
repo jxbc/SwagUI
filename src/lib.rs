@@ -1,6 +1,5 @@
 slint::include_modules!();
 
-#[cfg(feature = "files")]
 use slint::Global;
 use slint::Model;
 
@@ -8,10 +7,11 @@ fn initialize_globals<F>(globals: &std::rc::Rc<swaguiSharedGlobals>, window: F)
 where
     F: Fn() -> Option<std::rc::Rc<dyn slint::platform::WindowAdapter>> + 'static,
 {
-    initialize_widgets(&WidgetLogic(
-        globals.global_WidgetLogic.clone(),
-        Default::default(),
-    ));
+    let window: WindowGetter = std::rc::Rc::new(window);
+    initialize_widgets(
+        &WidgetLogic(globals.global_WidgetLogic.clone(), Default::default()),
+        window.clone(),
+    );
     initialize_input(&InputLogic(
         globals.global_InputLogic.clone(),
         Default::default(),
@@ -23,10 +23,8 @@ where
     #[cfg(feature = "files")]
     initialize_files(
         &FileLogic(globals.global_FileLogic.clone(), Default::default()),
-        std::rc::Rc::new(window),
+        window,
     );
-    #[cfg(not(feature = "files"))]
-    let _ = window;
 }
 
 fn widget_model<T: Clone + 'static>(values: Vec<T>) -> slint::ModelRc<T> {
@@ -217,18 +215,129 @@ fn shift_date(date: SwagDate, delta: i32) -> SwagDate {
     public_date(chrono::NaiveDate::from_num_days_from_ce_opt(day as i32).unwrap())
 }
 
-fn initialize_widgets(logic: &WidgetLogic<'_>) {
+fn initialize_widgets(logic: &WidgetLogic<'_>, window: WindowGetter) {
     use chrono::{Datelike, Timelike};
-    logic.on_bound_date(bounded_date);
-    logic.on_menu_order(|items| {
-        widget_model(
-            items
-                .iter()
-                .enumerate()
-                .filter_map(|(index, item)| (!item.separator).then_some(index as i32))
-                .collect(),
-        )
+    let next_context = std::rc::Rc::new(std::cell::Cell::new(0i32));
+    logic.on_allocate_context(move || {
+        let id = next_context.get().wrapping_add(1).max(1);
+        next_context.set(id);
+        id
     });
+    let pending = std::rc::Rc::new(std::cell::Cell::new(false));
+    let attached = std::rc::Rc::new(std::cell::RefCell::new(std::collections::HashMap::<
+        i32,
+        i_slint_core::item_tree::ItemWeak,
+    >::new()));
+    let weak_logic = logic.as_weak();
+    let context_window = window.clone();
+    logic.on_attach_context(move || {
+        if pending.replace(true) {
+            return;
+        }
+        let pending = pending.clone();
+        let attached = attached.clone();
+        let window = context_window.clone();
+        let weak_logic = weak_logic.clone();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            pending.set(false);
+            let (Some(adapter), Some(logic)) = (window(), weak_logic.upgrade()) else {
+                return;
+            };
+            let window = i_slint_core::window::WindowInner::from_pub(adapter.window());
+            let Some(tree) = window.try_component() else {
+                return;
+            };
+            let trees = std::iter::once(tree)
+                .chain(
+                    window
+                        .active_popups()
+                        .iter()
+                        .map(|popup| popup.component.clone()),
+                )
+                .collect::<Vec<_>>();
+            attached
+                .borrow_mut()
+                .retain(|_, item| item.upgrade().is_some());
+            for tree in trees {
+                i_slint_core::item_tree::ItemRc::new_root(tree).visit_descendants::<()>(|item| {
+                    let Some(native) = item.downcast::<i_slint_core::items::ContextMenu>() else {
+                        return std::ops::ControlFlow::Continue(());
+                    };
+                    let id = item
+                        .accessible_string_property(
+                            i_slint_core::accessibility::AccessibleStringProperty::Id,
+                        )
+                        .and_then(|id| {
+                            id.strip_prefix("swag-context-")
+                                .and_then(|id| id.parse::<i32>().ok())
+                        });
+                    if let Some(id) = id {
+                        if attached.borrow_mut().insert(id, item.downgrade()).is_none() {
+                            let weak_logic = logic.as_weak();
+                            native.as_pin_ref().show.set_handler(move |(point,)| {
+                                if let Some(logic) = weak_logic.upgrade() {
+                                    logic.set_context_target(id);
+                                    logic.set_context_x(point.x);
+                                    logic.set_context_y(point.y);
+                                    logic.set_context_sequence(
+                                        logic.get_context_sequence().wrapping_add(1),
+                                    );
+                                }
+                            });
+                        }
+                    }
+                    std::ops::ControlFlow::Continue(())
+                });
+            }
+        });
+    });
+    let pending = std::rc::Rc::new(std::cell::Cell::new(false));
+    logic.on_prepare_tooltip(move || {
+        if pending.replace(true) {
+            return;
+        }
+        let pending = pending.clone();
+        let window = window.clone();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            use i_slint_core::accessibility::AccessibleStringProperty;
+            use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
+            pending.set(false);
+            let Some(adapter) = window() else {
+                return;
+            };
+            let window = i_slint_core::window::WindowInner::from_pub(adapter.window());
+            let trees = window
+                .active_popups()
+                .iter()
+                .filter(|popup| {
+                    matches!(popup.window_kind, i_slint_core::window::WindowKind::ToolTip)
+                })
+                .map(|popup| popup.component.clone())
+                .collect::<Vec<_>>();
+            for tree in trees {
+                ItemRc::new_root(tree).visit_descendants::<()>(|item| {
+                    if item
+                        .accessible_string_property(AccessibleStringProperty::Id)
+                        .is_some_and(|id| id == "swag-tooltip-content")
+                    {
+                        let mut parent = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+                        while let Some(ancestor) = parent {
+                            if let Some(rectangle) =
+                                ancestor.downcast::<i_slint_core::items::BorderRectangle>()
+                            {
+                                rectangle.as_pin_ref().background.set(Default::default());
+                                rectangle.as_pin_ref().border_width.set(Default::default());
+                                break;
+                            }
+                            parent = ancestor.parent_item(ParentItemTraversalMode::StopAtPopups);
+                        }
+                    }
+                    std::ops::ControlFlow::Continue(())
+                });
+            }
+        });
+    });
+    logic.on_bound_date(bounded_date);
     logic.on_parse_number(|text, fallback, minimum, maximum, step| {
         let value = text
             .trim()
@@ -590,7 +699,6 @@ fn file_drag_position(
     fallback
 }
 
-#[cfg(feature = "files")]
 type WindowGetter =
     std::rc::Rc<dyn Fn() -> Option<std::rc::Rc<dyn slint::platform::WindowAdapter>>>;
 

@@ -20,6 +20,7 @@ export component WidgetProbe inherits Window {
     out property <int> list-selection: list.current-index;
     out property <bool> chip-selected: chip.selected;
     out property <bool> menu-open: menu.open;
+    out property <bool> context-open: context.open;
     out property <bool> popover-open: popover.open;
     out property <bool> date-open: date.open;
     out property <bool> time-open: time.open;
@@ -68,4 +69,5 @@ export component WidgetProbe inherits Window {
     popover := SwagPopover { Text { text: "Project"; color: SwagTheme.foreground; font-size: 18px; } SwagInput { text: "SwagUI"; } }
     drawer := SwagDrawer { title: "Details"; panel-extent: 320px; SwagInput { label: "Name"; text: "SwagUI"; } SwagButton { text: "Done"; clicked => { drawer.close(); } } }
     sheet := SwagBottomSheet { title: "Volume"; panel-extent: 240px; SwagSlider { value: 60; } }
+    SwagButton { x: 850px; y: 800px; width: 130px; text: "API"; }
 }

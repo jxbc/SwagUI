@@ -1,5 +1,235 @@
+#[derive(Default)]
+struct ComponentApi {
+    base: String,
+    exported: bool,
+    parameters: Vec<(String, String)>,
+    events: Vec<String>,
+    methods: Vec<String>,
+}
+
+fn scan_depth(text: &str, depth: &mut i32, quoted: &mut bool, escaped: &mut bool) {
+    for character in text.chars() {
+        if *quoted {
+            if *escaped {
+                *escaped = false;
+            } else if character == '\\' {
+                *escaped = true;
+            } else if character == '"' {
+                *quoted = false;
+            }
+        } else if character == '"' {
+            *quoted = true;
+        } else if character == '{' {
+            *depth += 1;
+        } else if character == '}' {
+            *depth -= 1;
+        }
+    }
+}
+
+fn generate_component_help(output: &std::path::Path) {
+    let path = "../../ui/swag.slint";
+    println!("cargo:rerun-if-changed={path}");
+    let source = std::fs::read_to_string(path).expect("Failed to read component API");
+    let mut components = std::collections::BTreeMap::<String, ComponentApi>::new();
+    let mut current: Option<(String, ComponentApi)> = None;
+    let (mut depth, mut quoted, mut escaped) = (0, false, false);
+    for line in source.lines() {
+        let trimmed = line.trim();
+        if current.is_none() {
+            let declaration = trimmed.strip_prefix("export ").unwrap_or(trimmed);
+            if let Some(header) = declaration.strip_prefix("component ") {
+                let name = header.split_whitespace().next().unwrap().to_string();
+                let base = header
+                    .split_once("inherits ")
+                    .unwrap()
+                    .1
+                    .split_whitespace()
+                    .next()
+                    .unwrap()
+                    .trim_end_matches('{')
+                    .to_string();
+                current = Some((
+                    name,
+                    ComponentApi {
+                        base,
+                        exported: trimmed.starts_with("export "),
+                        ..Default::default()
+                    },
+                ));
+                depth = 0;
+                scan_depth(line, &mut depth, &mut quoted, &mut escaped);
+            }
+        } else {
+            if depth == 1 {
+                let api = &mut current.as_mut().unwrap().1;
+                for prefix in ["in property <", "in-out property <", "out property <"] {
+                    if let Some(property) = trimmed.strip_prefix(prefix) {
+                        let (kind, rest) = property.split_once('>').unwrap();
+                        let name = rest
+                            .trim_start()
+                            .split(|character: char| {
+                                !character.is_alphanumeric() && character != '-'
+                            })
+                            .next()
+                            .unwrap();
+                        if !name.starts_with("api-") {
+                            let choices = match kind {
+                                "ButtonKind" => {
+                                    " (solid, soft, muted, glass, success, danger, blue, ghost)"
+                                }
+                                "ButtonSize" => " (regular, small)",
+                                "CodeInputMode" => " (number, text, key)",
+                                _ => "",
+                            };
+                            let read_only = if prefix == "out property <" {
+                                " [read only]"
+                            } else {
+                                ""
+                            };
+                            api.parameters
+                                .push((name.into(), format!("{name}: {kind}{choices}{read_only}")));
+                        }
+                    }
+                }
+                if let Some(event) = trimmed
+                    .strip_prefix("callback ")
+                    .or_else(|| trimmed.strip_prefix("pure callback "))
+                {
+                    let event = event.split(';').next().unwrap().trim();
+                    api.events.push(if event.contains('(') {
+                        event.into()
+                    } else {
+                        format!("{event}()")
+                    });
+                }
+                if let Some(method) = trimmed.strip_prefix("public function ") {
+                    api.methods
+                        .push(method.split('{').next().unwrap().trim().into());
+                }
+            }
+            scan_depth(line, &mut depth, &mut quoted, &mut escaped);
+        }
+        if current.is_some() && depth == 0 {
+            let (name, api) = current.take().unwrap();
+            components.insert(name, api);
+        }
+    }
+    let mut generated = String::from(
+        "fn describe_component(name: &str) -> swag_ui::SwagComponentInfo {\nmatch name {\n",
+    );
+    for (name, own) in &components {
+        if !own.exported {
+            continue;
+        }
+        let mut parameters = Vec::new();
+        let mut events = Vec::new();
+        let mut methods = Vec::new();
+        let mut parameter_names = std::collections::BTreeSet::new();
+        let mut event_names = std::collections::BTreeSet::new();
+        let mut method_names = std::collections::BTreeSet::new();
+        let mut ancestor = Some(own);
+        while let Some(api) = ancestor {
+            for (key, declaration) in &api.parameters {
+                if parameter_names.insert(key.clone()) {
+                    parameters.push((key.clone(), declaration.clone()));
+                }
+            }
+            for event in &api.events {
+                if event_names.insert(event.split('(').next().unwrap().to_string()) {
+                    events.push(event.clone());
+                }
+            }
+            for method in &api.methods {
+                if method_names.insert(method.split('(').next().unwrap().to_string()) {
+                    methods.push(method.clone());
+                }
+            }
+            ancestor = components.get(&api.base);
+        }
+        let priority: &[&str] = match name.as_str() {
+            "SwagInput" => &[
+                "text",
+                "label",
+                "placeholder",
+                "type",
+                "with-eye-hide",
+                "suggestions",
+                "enabled",
+                "read-only",
+            ],
+            "SwagTextArea" => &[
+                "text",
+                "label",
+                "placeholder",
+                "field-height",
+                "enabled",
+                "read-only",
+            ],
+            "SwagTabs" | "liquid-tabs" => &[
+                "tabs",
+                "current-index",
+                "animated",
+                "liquid",
+                "scale",
+                "enabled",
+            ],
+            "mi-switcher" | "android-switcher" | "ios-switcher" | "switcher"
+            | "liquid-switcher" => &["checked", "text", "scale", "enabled"],
+            "SwagSelect" => &[
+                "options",
+                "current-index",
+                "value",
+                "placeholder",
+                "label",
+                "enabled",
+            ],
+            "SwagMultiSelect" => &[
+                "options",
+                "selected-indices",
+                "show-badges",
+                "values",
+                "placeholder",
+                "label",
+                "enabled",
+            ],
+            _ => &[],
+        };
+        parameters.sort_by_key(|(key, _)| {
+            priority
+                .iter()
+                .position(|candidate| *candidate == key.as_str())
+                .unwrap_or(priority.len())
+        });
+        let parameters = parameters
+            .into_iter()
+            .take(8)
+            .map(|(_, value)| value)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let events = events.join("\n");
+        let methods = methods.join("\n");
+        let usage = format!("import {{ {name} }} from \"@swagui\";");
+        generated.push_str(&format!("{name:?} => swag_ui::SwagComponentInfo {{ name: {name:?}.into(), usage: {usage:?}.into(), parameters: {parameters:?}.into(), events: {events:?}.into(), methods: {methods:?}.into() }},\n"));
+    }
+    generated.push_str(r#"
+_ if name.starts_with("MynaIcons.") => swag_ui::SwagComponentInfo {
+    name: name.into(),
+    usage: format!("import {{ MynaIcons }} from \"@swagui\";\nicon: {name};").into(),
+    parameters: "icon / Image.source: image\nImage.width / height: length\nImage.colorize: color".into(),
+    ..Default::default()
+},
+_ => swag_ui::SwagComponentInfo { name: name.into(), ..Default::default() }
+}
+}
+"#);
+    std::fs::write(output.join("component-help.rs"), generated)
+        .expect("Failed to generate component help");
+}
+
 fn main() {
     let output = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    generate_component_help(&output);
     println!("cargo:rerun-if-changed=assets/phone-wallpaper.png");
     image::open("assets/phone-wallpaper.png")
         .expect("Failed to load phone wallpaper")
