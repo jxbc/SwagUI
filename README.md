@@ -43,7 +43,9 @@ export component ProjectForm inherits VerticalLayout {
 | --- | --- |
 | [Buttons](#buttons) | Eight styles, regular and small sizes, custom corner radius, icon buttons |
 | [Tabs](#tabs) | Standard, motion, and frosted Liquid tabs |
-| [Inputs](#text-input) | Text, textarea, password reveal, dynamic search, key codes, phone masks |
+| [Navigation bar](#navigation-bar) | Floating island with icons, optional labels, and dynamic items |
+| [Collapse](#collapse) | Expandable content with animated height |
+| [Inputs](#text-input) | Text, rounded fields, textarea, password reveal, dynamic search, key codes, phone masks |
 | [Selection](#select) | Select, multi-select, checkboxes, radio groups |
 | [Switchers](#switchers) | HyperOS, Android, iOS, Swag, draggable Liquid, animated states and keyboard controls |
 | [Files](#file-picker) | Native file selection, drag and drop, single or multiple files |
@@ -70,6 +72,8 @@ export component ProjectForm inherits VerticalLayout {
 - [Customizing buttons](#customizing-buttons)
 - [Tabs](#tabs)
 - [Liquid tabs](#liquid-tabs)
+- [Navigation bar](#navigation-bar)
+- [Collapse](#collapse)
 - [Text input](#text-input)
 - [Password input](#password-input)
 - [Select](#select)
@@ -402,6 +406,73 @@ export component LiquidTabsExample inherits VerticalLayout {
 }
 ```
 
+## Navigation bar
+
+`SwagNavigationBar` is a floating island. Add buttons through `items: [SwagNavigationItem]`; each item has `id: string`, `text: string`, `icon: image`, and `disabled: bool`. Items can be added or removed at runtime.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `items` | `[SwagNavigationItem]` | `[]` |
+| `current-index` | `int`, read/write | `0` |
+| `show-labels` | `bool` | `true` |
+| `enabled` | `bool` | `true` |
+| `item-width` | `length` | `80px`, or `48px` without labels |
+
+Event: `selected(index: int, id: string)`. Method: `choose(index: int)`. Disabled items and invalid indices are ignored. Setting `current-index` directly does not emit `selected`. Tab moves between enabled buttons; Enter and Space activate them. Keep `text` for accessible names when labels are hidden.
+
+Place the bar at the bottom of its parent, after the page content:
+
+```slint
+import { SwagNavigationBar, MynaIcons } from "@swagui";
+
+export component NavigationExample inherits Window {
+    width: 480px;
+    height: 640px;
+    callback navigate(string);
+
+    SwagNavigationBar {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 20px;
+        items: [
+            { id: "home", text: "Home", icon: MynaIcons.home },
+            { id: "search", text: "Search", icon: MynaIcons.search },
+            { id: "settings", text: "Settings", icon: MynaIcons.cog }
+        ];
+        selected(index, id) => { root.navigate(id); }
+    }
+}
+```
+
+Set `show-labels: false;` for icons only. Handle `selected` to switch pages or open a `SwagMenu`.
+
+## Collapse
+
+`SwagCollapse` expands arbitrary child content.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `title` | `string` | `""` |
+| `icon` | `image` | Empty image |
+| `expanded` | `bool`, read/write | `false` |
+| `enabled` | `bool` | `true` |
+| `animated` | `bool` | `true` |
+
+Event: `toggled(expanded: bool)` whenever `expanded` changes. Method: `toggle()`. Click the header or use Enter and Space. Collapsed content is excluded from keyboard navigation.
+
+```slint
+import { SwagCollapse, SwagInput, MynaIcons } from "@swagui";
+
+export component ProjectDetails inherits VerticalLayout {
+    SwagCollapse {
+        title: "Project";
+        icon: MynaIcons.folder;
+        expanded: true;
+        SwagInput { label: "Name"; text: "SwagUI"; }
+        SwagInput { label: "Website"; placeholder: "https://"; }
+    }
+}
+```
+
 ## Text input
 
 `SwagInput` is the base text field. Set `text` to update it programmatically; handle `edited` for user input.
@@ -418,6 +489,7 @@ export component LiquidTabsExample inherits VerticalLayout {
 | `error` | `string` | `""` | Error message and red border |
 | `icon` | `image` | Empty image | Leading icon |
 | `multiline` | `bool` | `false` | Enable multiple lines |
+| `rounded` | `bool` | `false` | Full rounding with a 20% opaque outline |
 | `field-height` | `length` | 48 px, or 144 px for multiline | Input area height |
 | `horizontal-padding` | `length` | `17px` | Horizontal padding |
 | `text-alignment` | `TextHorizontalAlignment` | `left` | Horizontal text alignment |
@@ -1127,7 +1199,7 @@ Configure [SwagTheme tokens](#theme-configuration) from the application to custo
 
 Set `default-font-family: "Onest"` on your root window. Set a color such as `SwagTheme.foreground` for your application's text.
 
-Input fields use a 16 px radius, modals use 24 px, and standard buttons and tabs use half their height. Customize fields with `field-height`, `horizontal-padding`, and `text-alignment`.
+Input fields use a 16 px radius, modals use 24 px, and standard buttons and tabs use half their height. Set `rounded: true;` on `SwagInput` or `SwagMaskedInput` for pill-shaped fields with an 80% transparent outline. Focus, hover, and error borders retain their state colors. Customize fields with `field-height`, `horizontal-padding`, and `text-alignment`.
 
 ## Connecting Slint and Rust
 
@@ -1529,7 +1601,7 @@ import { SwagDatePicker, SwagTimePicker } from "@swagui";
 
 export component Schedule inherits HorizontalLayout {
     SwagDatePicker { size: small; value: { year: 2026, month: 11, day: 29 }; }
-    SwagTimePicker { size: small; value: { hour: 10, minute: 30 }; minute-step: 5; }
+    SwagTimePicker { size: small; value: { hour: 10, minute: 30 }; minute-step: 1; }
 }
 ```
 

@@ -91,6 +91,7 @@ export global FileLogic {
 }
 
 export struct SwagMenuItem { id: string, text: string, icon: image, shortcut: string, disabled: bool, separator: bool, destructive: bool }
+export struct SwagNavigationItem { id: string, text: string, icon: image, disabled: bool }
 export struct SwagListItem { id: string, title: string, description: string, icon: image, meta: string, disabled: bool }
 export struct SwagTableRow { id: string, cells: [string] }
 export struct SwagTreeNode { id: string, parent-id: string, title: string, icon: image, disabled: bool }
@@ -875,6 +876,160 @@ export component SwagModal inherits Rectangle {
             }
             SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
 
+        }
+    }
+}
+
+export component SwagNavigationBar inherits Rectangle {
+    in property <string> api-name: "SwagNavigationBar";
+    in property <bool> api-help: true;
+    in property <[SwagNavigationItem]> items;
+    in-out property <int> current-index: 0;
+    in property <bool> show-labels: true;
+    in property <bool> enabled: true;
+    in property <length> item-width: root.show-labels ? 80px : 48px;
+    callback selected(int, string);
+
+    public function choose(index: int) {
+        if !root.enabled || index < 0 || index >= root.items.length || root.items[index].disabled { return; }
+        root.current-index = index;
+        root.selected(index, root.items[index].id);
+    }
+
+    width: root.items.length * root.item-width + 12px;
+    horizontal-stretch: 0;
+    height: root.show-labels ? 76px : 60px;
+    visible: root.items.length > 0;
+    border-radius: self.height / 2;
+    background: SwagTheme.surface.with-alpha(0.94);
+    border-width: 1px;
+    border-color: SwagTheme.foreground.with-alpha(0.12);
+    drop-shadow-color: #00000030;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 6px;
+
+    HorizontalLayout {
+        padding: 6px;
+        spacing: 0px;
+        for item[index] in root.items: SwagButton {
+            api-help: false;
+            text: item.text;
+            compact: true;
+            stretch: true;
+            kind: ghost;
+            min-width: root.item-width;
+            height: root.height - 12px;
+            border-radius: self.height / 2;
+            enabled: root.enabled && !item.disabled;
+            background: root.current-index == index ? (SwagTheme.light ? SwagTheme.raised : SwagTheme.tabs-indicator) : transparent;
+            foreground: root.current-index == index ? SwagTheme.foreground : SwagTheme.secondary;
+            accessible-item-index: index;
+            accessible-item-selectable: true;
+            accessible-item-selected: root.current-index == index;
+            clicked => { root.choose(index); }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Rectangle {
+                    height: 22px;
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        source: item.icon;
+                        width: 22px;
+                        height: 22px;
+                        colorize: !root.enabled || item.disabled ? SwagTheme.placeholder : root.current-index == index ? SwagTheme.foreground : SwagTheme.secondary;
+                        accessible-role: none;
+                    }
+                }
+                if root.show-labels && item.text != "": Text {
+                    text: item.text;
+                    color: !root.enabled || item.disabled ? SwagTheme.placeholder : root.current-index == index ? SwagTheme.foreground : SwagTheme.secondary;
+                    font-family: SwagTheme.font-family;
+                    font-size: 11px;
+                    font-weight: root.current-index == index ? 600 : 400;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+            }
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}
+
+export component SwagCollapse inherits VerticalLayout {
+    in property <string> api-name: "SwagCollapse";
+    in property <bool> api-help: true;
+    in property <string> title;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in-out property <bool> expanded: false;
+    in property <bool> animated: true;
+    private property <length> content-height: root.expanded ? body.preferred-height : 0px;
+    callback toggled(bool);
+
+    public function toggle() { if root.enabled { root.expanded = !root.expanded; } }
+    changed expanded => { root.toggled(root.expanded); }
+    animate content-height { duration: root.animated ? SwagTheme.motion : 0ms; easing: ease-in-out; }
+    min-width: 160px;
+    spacing: 0px;
+    vertical-stretch: 0;
+    alignment: start;
+    height: self.preferred-height;
+    forward-focus: header;
+
+    header := SwagButton {
+        api-help: false;
+        text: root.title;
+        compact: true;
+        stretch: true;
+        kind: ghost;
+        height: 48px;
+        enabled: root.enabled;
+        accessible-expandable: true;
+        accessible-expanded: root.expanded;
+        clicked => { root.toggle(); }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            if root.icon.width > 0: Rectangle {
+                width: 20px;
+                Image { y: (parent.height - self.height) / 2; source: root.icon; width: 20px; height: 20px; colorize: SwagTheme.secondary; accessible-role: none; }
+            }
+            Text { text: root.title; color: root.enabled ? SwagTheme.foreground : SwagTheme.placeholder; font-family: SwagTheme.font-family; font-size: SwagTheme.font-size; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: none; }
+            Rectangle {
+                width: 18px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    source: root.expanded ? MynaIcons.chevron-up : MynaIcons.chevron-down;
+                    width: 18px;
+                    height: 18px;
+                    colorize: SwagTheme.secondary;
+                    accessible-role: none;
+                }
+            }
+        }
+        SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+    }
+
+    Rectangle {
+        height: root.content-height;
+        clip: true;
+        visible: root.expanded || root.content-height > 0px;
+        FocusScope {
+            enabled: root.enabled && root.expanded;
+            focus-on-tab-navigation: false;
+            body := VerticalLayout {
+                height: self.preferred-height;
+                padding: 12px;
+                spacing: 12px;
+                alignment: start;
+                @children
+            }
         }
     }
 }
@@ -1942,6 +2097,7 @@ export component SwagInput inherits VerticalLayout {
     in property <bool> with-eye-hide: false;
     private property <bool> password-visible: false;
     in property <bool> multiline: false;
+    in property <bool> rounded: false;
     in property <length> field-height: root.multiline ? 144px : SwagTheme.control-height;
     in property <length> horizontal-padding: 17px;
     in property <TextHorizontalAlignment> text-alignment: left;
@@ -1998,10 +2154,10 @@ export component SwagInput inherits VerticalLayout {
 
     field := Rectangle {
         height: root.field-height;
-        border-radius: SwagTheme.radius;
+        border-radius: root.rounded ? min(self.height / 2, self.width / 2) : SwagTheme.radius;
         background: !root.enabled ? SwagTheme.disabled-surface : touch.has-hover ? SwagTheme.input-hover : SwagTheme.surface;
         border-width: 1px;
-        border-color: root.error != "" ? SwagTheme.danger : !root.enabled ? SwagTheme.border : root.has-focus ? SwagTheme.input-focus-border : touch.has-hover ? SwagTheme.input-hover-border : SwagTheme.border;
+        border-color: root.error != "" ? SwagTheme.danger : !root.enabled ? SwagTheme.border : root.has-focus ? SwagTheme.input-focus-border : touch.has-hover ? SwagTheme.input-hover-border : root.rounded ? SwagTheme.foreground.with-alpha(0.2) : SwagTheme.border;
         animate background, border-color { duration: SwagTheme.motion; }
 
         touch := TouchArea {

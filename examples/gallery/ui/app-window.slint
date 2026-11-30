@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
+import { SwagNavigationBar, SwagNavigationItem, SwagCollapse, SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
 
 component Caption inherits Text {
     color: SwagTheme.secondary;
@@ -352,6 +352,12 @@ export component AppWindow inherits Window {
     private property <bool> chip-visible: true;
     private property <bool> demo-loading: false;
     private property <int> demo-progress: 62;
+    private property <[SwagNavigationItem]> navigation-items: [
+        { id: "home", text: "Home", icon: MynaIcons.home },
+        { id: "search", text: "Search", icon: MynaIcons.search },
+        { id: "favorites", text: "Favorites", icon: MynaIcons.heart },
+        { id: "settings", text: "Settings", icon: MynaIcons.cog }
+    ];
     private property <[SwagMenuItem]> action-items: [
         { id: "open", text: "Open", icon: MynaIcons.folder, shortcut: "Ctrl+O" },
         { id: "duplicate", text: "Duplicate", icon: MynaIcons.copy },
@@ -645,6 +651,35 @@ export component AppWindow inherits Window {
 
             VerticalLayout {
                 spacing: 16px;
+                SectionTitle { text: "Navigation bar"; }
+                HorizontalLayout {
+                    spacing: 28px;
+                    Rectangle {
+                        height: 148px;
+                        Caption { x: 12px; y: 8px; text: root.navigation-items[labeled-navigation.current-index].text; font-size: 16px; }
+                        labeled-navigation := SwagNavigationBar {
+                            x: (parent.width - self.width) / 2;
+                            y: parent.height - self.height - 12px;
+                            items: root.navigation-items;
+                            enabled: root.controls-enabled;
+                        }
+                    }
+                    Rectangle {
+                        height: 148px;
+                        Caption { x: 12px; y: 8px; text: "Icons only"; font-size: 16px; }
+                        SwagNavigationBar {
+                            x: (parent.width - self.width) / 2;
+                            y: parent.height - self.height - 12px;
+                            show-labels: false;
+                            items: root.navigation-items;
+                            enabled: root.controls-enabled;
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
                 SectionTitle { text: "Inputs"; }
 
                 HorizontalLayout {
@@ -761,6 +796,46 @@ export component AppWindow inherits Window {
                         show-badges: true;
                         enabled: root.controls-enabled;
                     }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: "Rounded inputs"; }
+                HorizontalLayout {
+                    spacing: 20px;
+                    SwagInput { rounded: true; label: "Search"; placeholder: "Search anything"; icon: MynaIcons.search; enabled: root.controls-enabled; }
+                    SwagInput { rounded: true; label: "Project name"; text: "SwagUI"; enabled: root.controls-enabled; }
+                    SwagInput { rounded: true; label: "Password"; placeholder: "Enter password"; type: password; with-eye-hide: true; enabled: root.controls-enabled; }
+                }
+                HorizontalLayout {
+                    spacing: 20px;
+                    alignment: start;
+                    SwagMaskedInput { width: root.column-width; rounded: true; label: "Phone"; mask: "XXX-XXX-XXX"; enabled: root.controls-enabled; }
+                    SwagInput { width: root.column-width; rounded: true; label: "Email"; text: "hello@"; error: "Enter a valid email"; enabled: root.controls-enabled; }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
+                SectionTitle { text: "Collapse"; }
+                SwagCollapse {
+                    title: "Project";
+                    icon: MynaIcons.folder;
+                    expanded: true;
+                    enabled: root.controls-enabled;
+                    HorizontalLayout {
+                        spacing: 20px;
+                        SwagInput { label: "Name"; text: "SwagUI"; }
+                        SwagInput { label: "Website"; placeholder: "https://"; }
+                    }
+                }
+                SwagCollapse {
+                    title: "Notifications";
+                    icon: MynaIcons.bell;
+                    enabled: root.controls-enabled;
+                    SwagCheckBox { text: "Email"; checked: true; }
+                    SwagCheckBox { text: "Push notifications"; }
                 }
             }
 
@@ -1020,7 +1095,7 @@ export component AppWindow inherits Window {
                         Caption { text: "Date picker"; }
                         SwagDatePicker { enabled: root.controls-enabled; }
                         Caption { text: "Time picker"; }
-                        SwagTimePicker { minute-step: 5; enabled: root.controls-enabled; }
+                        SwagTimePicker { minute-step: 1; enabled: root.controls-enabled; }
                     }
                 }
             }

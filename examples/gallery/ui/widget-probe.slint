@@ -1,10 +1,26 @@
-import { SwagTheme, SwagButton, SwagSlider, liquid-slider, SwagNumberInput, SwagDatePicker, SwagTimePicker, SwagChip, SwagBadge, SwagProgress, SwagSpinner, SwagList, SwagTable, SwagTreeView, SwagMenu, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagInput, SwagDate, SwagTime, SwagMenuItem, SwagTableRow } from "@swagui";
+import { SwagNavigationBar, SwagNavigationItem, SwagCollapse, MynaIcons, SwagTheme, SwagButton, SwagSlider, liquid-slider, SwagNumberInput, SwagDatePicker, SwagTimePicker, SwagChip, SwagBadge, SwagProgress, SwagSpinner, SwagList, SwagTable, SwagTreeView, SwagMenu, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagInput, SwagDate, SwagTime, SwagMenuItem, SwagTableRow } from "@swagui";
 
 export component WidgetProbe inherits Window {
     width: 1000px; height: 900px;
     background: SwagTheme.background;
     default-font-family: SwagTheme.font-family;
     in-out property <bool> loading: false;
+    in-out property <bool> navigation-enabled: true;
+    in-out property <bool> navigation-labels: true;
+    in-out property <int> navigation-selection <=> navigation.current-index;
+    in-out property <[SwagNavigationItem]> navigation-items: [
+        { id: "home", text: "Home", icon: MynaIcons.home },
+        { id: "blocked", text: "Blocked", icon: MynaIcons.search, disabled: true },
+        { id: "projects", text: "Projects", icon: MynaIcons.folder },
+        { id: "settings", text: "Settings", icon: MynaIcons.cog }
+    ];
+    in-out property <int> navigation-events: 0;
+    in-out property <string> navigation-action;
+    in-out property <bool> collapse-expanded <=> collapse.expanded;
+    in-out property <bool> collapse-enabled: true;
+    in-out property <int> collapse-events: 0;
+    out property <length> collapse-height: collapse.height;
+    out property <string> rounded-text: rounded.text;
     in-out property <float> slider-value: 50;
     in-out property <float> liquid-value: 50;
     in-out property <float> number-value: 1.5;
@@ -33,8 +49,9 @@ export component WidgetProbe inherits Window {
     in-out property <int> context-clicks: 0;
     in-out property <string> menu-action;
     in-out property <string> context-action;
-    private property <[SwagMenuItem]> actions: [{ id: "open", text: "Open" }, { separator: true }, { id: "blocked", text: "Blocked", disabled: true }, { id: "remove", text: "Remove", destructive: true }];
+    private property <[SwagMenuItem]> actions: [{ id: "open", text: "Open" }, { separator: true }, { id: "blocked", text: "Blocked", icon: MynaIcons.search, disabled: true }, { id: "remove", text: "Remove", destructive: true }];
     public function increment-number() { number.increment(); }
+    public function choose-navigation(index: int) { navigation.choose(index); }
     public function decrement-number() { number.decrement(); }
     public function sort-table(column: int, ascending: bool) { table.sort-by(column, ascending); }
     public function collapse-tree() { tree.collapse("root"); }
@@ -53,7 +70,7 @@ export component WidgetProbe inherits Window {
     liquid := liquid-slider { x: 550px; y: 20px; width: 300px; step: 0; value <=> root.liquid-value; }
     number := SwagNumberInput { x: 20px; y: 100px; width: 180px; minimum: -10; maximum: 10; step: 0.5; decimals: 1; value <=> root.number-value; }
     date := SwagDatePicker { x: 220px; y: 100px; width: 200px; value: { year: 2024, month: 2, day: 28 }; minimum: { year: 2024, month: 1, day: 1 }; maximum: { year: 2024, month: 12, day: 31 }; }
-    time := SwagTimePicker { x: 450px; y: 100px; width: 180px; value: { hour: 10, minute: 30 }; minute-step: 5; }
+    time := SwagTimePicker { x: 450px; y: 100px; width: 180px; value: { hour: 10, minute: 30 }; minute-step: 1; }
     chip := SwagChip { x: 20px; y: 176px; text: "Design"; dismissible: true; dismissed => { root.chip-dismissals += 1; } }
     HorizontalLayout { x: 300px; y: 176px; width: 550px; height: 32px; alignment: start; spacing: 10px; SwagBadge { text: "Draft"; } SwagBadge { text: "12"; kind: info; } SwagBadge { text: "Online"; kind: success; } SwagBadge { text: "Pending"; kind: warning; } SwagBadge { text: "Error"; kind: danger; } }
     SwagSpinner { x: 900px; y: 176px; running: root.loading; }
@@ -65,6 +82,24 @@ export component WidgetProbe inherits Window {
     context := SwagContextMenu { x: 20px; y: 520px; width: 260px; height: 64px; items: root.actions; triggered(index, id) => { root.context-action = id; } SwagButton { text: "Context target"; stretch: true; clicked => { root.context-clicks += 1; } } }
     SwagButton { x: 320px; y: 520px; width: 140px; text: "Drawer"; clicked => { drawer.open = true; } }
     SwagButton { x: 490px; y: 520px; width: 140px; text: "Popover"; clicked => { root.show-popover(); } }
+    navigation := SwagNavigationBar {
+        x: 20px; y: 620px;
+        items: root.navigation-items;
+        enabled: root.navigation-enabled;
+        show-labels: root.navigation-labels;
+        current-index: 0;
+        selected(index, id) => { root.navigation-events += 1; root.navigation-action = id; }
+    }
+    SwagNavigationBar { x: 20px; y: 720px; show-labels: false; items: root.navigation-items; }
+    collapse := SwagCollapse {
+        x: 500px; y: 620px; width: 320px;
+        title: "Project";
+        enabled: root.collapse-enabled;
+        toggled => { root.collapse-events += 1; }
+        SwagInput { text: "SwagUI"; }
+        SwagButton { text: "Save"; }
+    }
+    rounded := SwagInput { x: 20px; y: 820px; width: 300px; rounded: true; placeholder: "Search"; }
     menu := SwagMenu { items: root.actions; triggered(index, id) => { root.menu-action = id; } }
     popover := SwagPopover { Text { text: "Project"; color: SwagTheme.foreground; font-size: 18px; } SwagInput { text: "SwagUI"; } }
     drawer := SwagDrawer { title: "Details"; panel-extent: 320px; SwagInput { label: "Name"; text: "SwagUI"; } SwagButton { text: "Done"; clicked => { drawer.close(); } } }

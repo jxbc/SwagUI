@@ -115,7 +115,10 @@ fn search_suggestions(query: &str) -> Vec<slint::SharedString> {
         "Rounded buttons",
         "Tabs",
         "Animated tabs",
+        "Navigation bar",
+        "Collapse",
         "Text input",
+        "Rounded inputs",
         "Textarea",
         "Key code input",
         "Masked phone input",
@@ -311,7 +314,7 @@ mod tests {
             tooltip.as_slice()[80 * 1000 + 120].r > 20,
             "Tooltip size does not include its content"
         );
-        let backdrop = tooltip.as_slice()[72 * 1000 + 220];
+        let backdrop = tooltip.as_slice()[52 * 1000 + 90];
         assert_eq!(
             tooltip.as_slice()[52 * 1000 + 100],
             backdrop,
@@ -482,6 +485,79 @@ mod tests {
         click(900.0, 100.0);
         assert!(!window.get_sheet_open());
         settle();
+
+        click(226.0, 658.0);
+        assert_eq!(window.get_navigation_selection(), 2);
+        assert_eq!(window.get_navigation_action(), "projects");
+        assert_eq!(window.get_navigation_events(), 1);
+        click(146.0, 658.0);
+        assert_eq!(window.get_navigation_events(), 1);
+        key(Key::Tab);
+        key(Key::Return);
+        assert_eq!(window.get_navigation_selection(), 3);
+        assert_eq!(window.get_navigation_action(), "settings");
+        window.set_navigation_selection(0);
+        settle();
+        assert_eq!(window.get_navigation_events(), 2);
+        window.invoke_choose_navigation(-1);
+        window.invoke_choose_navigation(99);
+        window.invoke_choose_navigation(1);
+        assert_eq!(window.get_navigation_events(), 2);
+        let navigation_items = Rc::new(slint::VecModel::from(
+            window.get_navigation_items().iter().collect::<Vec<_>>(),
+        ));
+        window.set_navigation_items(navigation_items.clone().into());
+        navigation_items.push(swag_ui::SwagNavigationItem {
+            id: "extra".into(),
+            text: "Extra".into(),
+            ..Default::default()
+        });
+        settle();
+        click(386.0, 658.0);
+        assert_eq!(window.get_navigation_selection(), 4);
+        assert_eq!(window.get_navigation_action(), "extra");
+        window.set_navigation_enabled(false);
+        window.invoke_choose_navigation(0);
+        click(66.0, 658.0);
+        assert_eq!(window.get_navigation_events(), 3);
+        window.set_navigation_enabled(true);
+        window.set_navigation_labels(false);
+        settle();
+        click(146.0, 650.0);
+        assert_eq!(window.get_navigation_selection(), 2);
+        assert_eq!(window.get_navigation_events(), 4);
+        window.set_navigation_items(Rc::new(slint::VecModel::default()).into());
+        settle();
+        window.invoke_choose_navigation(0);
+        assert_eq!(window.get_navigation_events(), 4);
+        window.set_navigation_items(navigation_items.into());
+        window.set_navigation_labels(true);
+        window.set_navigation_selection(0);
+
+        assert_eq!(window.get_collapse_height(), 48.0);
+        click(550.0, 644.0);
+        settle();
+        assert!(window.get_collapse_expanded());
+        assert!(window.get_collapse_height() > 100.0);
+        assert_eq!(window.get_collapse_events(), 1);
+        capture("widgets-navigation-collapse");
+        key(Key::Return);
+        settle();
+        assert!(!window.get_collapse_expanded());
+        assert_eq!(window.get_collapse_height(), 48.0);
+        key(Key::Tab);
+        adapter.window().dispatch_event(WindowEvent::KeyPressed {
+            text: "Search".into(),
+        });
+        assert_eq!(window.get_rounded_text(), "Search");
+        window.set_collapse_enabled(false);
+        click(550.0, 644.0);
+        assert!(!window.get_collapse_expanded());
+        assert_eq!(window.get_collapse_events(), 2);
+        window.set_collapse_enabled(true);
+        window.set_collapse_expanded(true);
+        settle();
+        assert!(window.get_collapse_height() > 100.0);
 
         let large = (0..10000)
             .map(|index| swag_ui::SwagTableRow {
