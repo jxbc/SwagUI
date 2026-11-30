@@ -2476,7 +2476,7 @@ export component SwagCircularProgress inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         width: root.diameter; height: root.diameter;
-        viewbox-width: root.diameter / 1px; viewbox-height: root.diameter / 1px;
+        fit: preserve;
         fill: transparent;
         stroke: root.tint;
         stroke-width: root.line-width;
