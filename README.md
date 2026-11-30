@@ -2,7 +2,13 @@
 
 A Slint and Rust UI kit with customizable themes, the Onest typeface, 2622 MynaUI icons, and an interactive component gallery.
 
-![SwagUI component gallery](docs/screenshots/swag-ui.png)
+![SwagUI component gallery](docs/screenshots/swui1.png)
+![SwagUI component gallery](docs/screenshots/swui2.png)
+![SwagUI component gallery](docs/screenshots/swui3.png)
+![SwagUI component gallery](docs/screenshots/swui4.png)
+![SwagUI component gallery](docs/screenshots/swui5.png)
+![SwagUI component gallery](docs/screenshots/swui6.png)
+![SwagUI component gallery](docs/screenshots/swui7.png)
 
 ## Easy to use
 
