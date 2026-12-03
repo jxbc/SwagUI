@@ -52,6 +52,7 @@ export component ProjectForm inherits VerticalLayout {
 | [Modals](#modals) | Regular and compact layouts, confirmation and danger actions |
 | [Alerts](#alerts) | Neutral, info, success, warning, danger, dismissible notifications |
 | [Code](#code) | Syntax highlighting, text selection, scrolling, one-click copying |
+| [Typography](#typography) | H1–H6, body text, captions, theme scaling |
 | [Sliders and numbers](#sliders) | Standard and Liquid sliders, numeric stepper |
 | [Loading](#progress-and-loading) | Linear and circular progress bars, spinner, button loading state |
 | [Labels](#badges-and-chips) | Badges, selectable and removable chips, tooltips |
@@ -91,6 +92,7 @@ export component ProjectForm inherits VerticalLayout {
 - [Modals](#modals)
 - [Alerts](#alerts)
 - [Code](#code)
+- [Typography](#typography)
 - [MynaUI icons](#mynaui-icons)
 - [Theme and sizing](#theme-and-sizing)
 - [Connecting Slint and Rust](#connecting-slint-and-rust)
@@ -258,6 +260,7 @@ Import components and icons from `@swagui`. Group SwagUI imports in one statemen
 | `enabled` | `bool` | `true` | Whether the button can be activated |
 | `loading` | `bool` | `false` | Show a spinner and block activation |
 | `tooltip` | `string` | `""` | Hover tooltip |
+| `freeze-show-on-move` | `bool` | `SwagTheme.freeze-show-on-move` | Hide the tooltip while the pointer moves |
 | `compact` | `bool` | `false` | Show only the icon |
 | `stretch` | `bool` | `false` | Allow any size or style to fill its layout column |
 | `font-family` | `string` | `"Onest"` | Label font |
@@ -416,7 +419,9 @@ export component LiquidTabsExample inherits VerticalLayout {
 | `current-index` | `int`, read/write | `0` |
 | `show-labels` | `bool` | `true` |
 | `enabled` | `bool` | `true` |
+| `animated` | `bool` | `true` |
 | `item-width` | `length` | `80px`, or `48px` without labels |
+| `gap` | `length` | `0px`, or `6px` without labels |
 
 Event: `selected(index: int, id: string)`. Method: `choose(index: int)`. Disabled items and invalid indices are ignored. Setting `current-index` directly does not emit `selected`. Tab moves between enabled buttons; Enter and Space activate them. Keep `text` for accessible names when labels are hidden.
 
@@ -443,7 +448,7 @@ export component NavigationExample inherits Window {
 }
 ```
 
-Set `show-labels: false;` for icons only. Handle `selected` to switch pages or open a `SwagMenu`.
+Set `show-labels: false;` for icons only. The bar is 72px high with labels or 56px without them. The selection indicator slides between items; set `animated: false;` to switch immediately. Handle `selected` to switch pages or open a `SwagMenu`.
 
 ## Collapse
 
@@ -489,7 +494,7 @@ export component ProjectDetails inherits VerticalLayout {
 | `error` | `string` | `""` | Error message and red border |
 | `icon` | `image` | Empty image | Leading icon |
 | `multiline` | `bool` | `false` | Enable multiple lines |
-| `rounded` | `bool` | `false` | Full rounding with a 20% opaque outline |
+| `rounded` | `bool` | `false` | Full rounding with a 10% opaque outline |
 | `field-height` | `length` | 48 px, or 144 px for multiline | Input area height |
 | `horizontal-padding` | `length` | `17px` | Horizontal padding |
 | `text-alignment` | `TextHorizontalAlignment` | `left` | Horizontal text alignment |
@@ -1117,6 +1122,36 @@ HTML `<style>` and `<script>` blocks use CSS and JavaScript highlighting. JSX an
 
 Language names are case-insensitive. Other values display plain code.
 
+## Typography
+
+`SwagText` inherits Slint's `Text` and applies the theme font, colors, and a text style.
+
+| `kind: TextKind` | Size at the default theme font size | Weight |
+| --- | --- | --- |
+| `h1` | 40px | 700 |
+| `h2` | 32px | 700 |
+| `h3` | 28px | 600 |
+| `h4` | 24px | 600 |
+| `h5` | 20px | 600 |
+| `h6` | 16px | 600 |
+| `body` (default) | 15px | 400 |
+| `caption` | 12px | 400 |
+
+Sizes scale with `SwagTheme.font-size`. Captions use `SwagTheme.secondary`; other styles use `SwagTheme.foreground`. Text wraps by default. Override native `Text` properties such as `font-size`, `font-weight`, `color`, `horizontal-alignment`, `wrap`, and `overflow` as needed.
+
+```slint
+import { SwagText } from "@swagui";
+
+export component Article inherits VerticalLayout {
+    spacing: 12px;
+    SwagText { kind: h1; text: "Project overview"; }
+    SwagText { text: "Build your next interface."; }
+    SwagText { kind: caption; text: "Updated today"; }
+}
+```
+
+For sidebars and content columns, use Slint's `HorizontalLayout` or `GridLayout`. Set a fixed `width` on each sidebar and `horizontal-stretch: 1` on the content column.
+
 ## MynaUI icons
 
 The kit includes 2622 SVG icons: 1311 outline and 1311 solid. Find their names in `ui/icons.slint` and the files in `assets/icons` and `assets/icons/solid`.
@@ -1199,7 +1234,7 @@ Configure [SwagTheme tokens](#theme-configuration) from the application to custo
 
 Set `default-font-family: "Onest"` on your root window. Set a color such as `SwagTheme.foreground` for your application's text.
 
-Input fields use a 16 px radius, modals use 24 px, and standard buttons and tabs use half their height. Set `rounded: true;` on `SwagInput` or `SwagMaskedInput` for pill-shaped fields with an 80% transparent outline. Focus, hover, and error borders retain their state colors. Customize fields with `field-height`, `horizontal-padding`, and `text-alignment`.
+Input fields use a 16 px radius, modals use 24 px, and standard buttons and tabs use half their height. Set `rounded: true;` on `SwagInput` or `SwagMaskedInput` for pill-shaped fields with a 90% transparent outline. Focus, hover, and error borders retain their state colors at 50% opacity. Customize fields with `field-height`, `horizontal-padding`, and `text-alignment`.
 
 ## Connecting Slint and Rust
 
@@ -1387,6 +1422,8 @@ export component Upload inherits VerticalLayout {
 ## Tooltip
 
 Hover gallery examples to see the component name, import, key parameters, events, and methods. API hints include inherited members. Set `api-help: false` to hide a component's API hint, or `api-name` to describe the component opened by a trigger.
+
+`freeze-show-on-move` defaults to `true`: moving within the same element hides the tooltip and restarts its hover delay. Set it to `false` to keep a visible tooltip open while moving. Configure it globally with `SwagTheme.freeze-show-on-move`, or override it on `SwagTooltip`, `SwagApiHint`, and `SwagButton`.
 
 Set `tooltip` on `SwagButton`, including icon and file buttons:
 
@@ -1621,6 +1658,7 @@ Set shared tokens from the application. Components react to changes at runtime.
 | `control-height` | `48px` |
 | `font-family`, `font-size` | `"Onest"`, `15px` |
 | `motion` | `160ms`; set `0ms` for immediate transitions using this token |
+| `freeze-show-on-move` | `true`; hide tooltips while the pointer moves |
 
 Explicit custom token values are retained when switching light/dark mode. Component properties can still override the shared defaults.
 

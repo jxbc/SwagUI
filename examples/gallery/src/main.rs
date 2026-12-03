@@ -139,6 +139,9 @@ fn search_suggestions(query: &str) -> Vec<slint::SharedString> {
         "Date picker",
         "Time picker",
         "MynaUI icons",
+        "Typography",
+        "Headings",
+        "Body text",
         "Default modal",
         "Confirmation modal",
         "Danger modal",
@@ -204,6 +207,75 @@ mod tests {
     }
 
     #[test]
+    fn inputs_paste_with_latin_and_cyrillic_shortcuts() {
+        use slint::ComponentHandle;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{Clipboard, Key, PointerEventButton, WindowAdapter, WindowEvent};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct TestPlatform {
+            adapter: Rc<MinimalSoftwareWindow>,
+            clipboard: Rc<RefCell<String>>,
+        }
+
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(
+                &self,
+            ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+                Ok(self.adapter.clone())
+            }
+
+            fn clipboard_text(&self, clipboard: Clipboard) -> Option<String> {
+                (clipboard == Clipboard::DefaultClipboard).then(|| self.clipboard.borrow().clone())
+            }
+        }
+
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let clipboard = Rc::new(RefCell::new(String::new()));
+        slint::platform::set_platform(Box::new(TestPlatform {
+            adapter: adapter.clone(),
+            clipboard: clipboard.clone(),
+        }))
+        .unwrap();
+        let window = widget_probe::WidgetProbe::new().unwrap();
+        adapter.set_size(slint::PhysicalSize::new(1000, 900));
+        window.show().unwrap();
+        slint::platform::update_timers_and_animations();
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::PointerPressed {
+                position: slint::LogicalPosition::new(100.0, 844.0),
+                button: PointerEventButton::Left,
+            });
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased {
+                position: slint::LogicalPosition::new(100.0, 844.0),
+                button: PointerEventButton::Left,
+            });
+        adapter.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Control.into(),
+        });
+        for (index, key) in ["v", "V", "м", "М"].into_iter().enumerate() {
+            let expected = format!("https://example.com/source/{index}");
+            *clipboard.borrow_mut() = expected.clone();
+            for text in ["a", key] {
+                adapter
+                    .window()
+                    .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+                adapter
+                    .window()
+                    .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+            }
+            assert_eq!(window.get_rounded_text(), expected, "Ctrl+{key}");
+        }
+        adapter.window().dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Control.into(),
+        });
+        window.hide().unwrap();
+    }
+
+    #[test]
     fn widgets_handle_pointer_keyboard_popups_and_themes() {
         use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
         use slint::platform::{Key, PointerEventButton, WindowAdapter, WindowEvent};
@@ -233,7 +305,9 @@ mod tests {
         adapter.set_size(slint::PhysicalSize::new(1000, 900));
         window.show().unwrap();
         let capture = |name: &str| {
-            slint::platform::update_timers_and_animations();
+            for _ in 0..2 {
+                slint::platform::update_timers_and_animations();
+            }
             let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(1000, 900);
             adapter.window().request_redraw();
             adapter.draw_if_needed(|renderer| {
@@ -300,6 +374,12 @@ mod tests {
         capture("widgets-dark");
         move_to(100.0, 44.0);
         capture("");
+        for x in [110.0, 120.0, 100.0] {
+            time.set(time.get() + Duration::from_millis(200));
+            move_to(x, 44.0);
+            let moving = capture("");
+            assert!(moving.as_slice()[80 * 1000 + 140].r < 20);
+        }
         time.set(time.get() + Duration::from_millis(700));
         let tooltip = capture("widgets-tooltip");
         let tooltip_text_pixels = (52..95)
@@ -314,12 +394,46 @@ mod tests {
             tooltip.as_slice()[80 * 1000 + 120].r > 20,
             "Tooltip size does not include its content"
         );
-        let backdrop = tooltip.as_slice()[52 * 1000 + 90];
+        let backdrop = tooltip.as_slice()[54 * 1000 + 90];
         assert_eq!(
-            tooltip.as_slice()[52 * 1000 + 100],
+            tooltip.as_slice()[54 * 1000 + 102],
             backdrop,
             "Native tooltip frame is visible outside the rounded corner"
         );
+        capture("");
+        move_to(110.0, 44.0);
+        let moving = capture("widgets-tooltip-moving");
+        assert!(moving.as_slice()[80 * 1000 + 140].r < 20);
+        time.set(time.get() + Duration::from_millis(400));
+        let waiting = capture("");
+        assert!(waiting.as_slice()[80 * 1000 + 140].r < 20);
+        time.set(time.get() + Duration::from_millis(300));
+        let stopped = capture("");
+        assert!(stopped.as_slice()[80 * 1000 + 140].r > 20);
+        window.set_tooltip_freeze(false);
+        capture("");
+        capture("");
+        move_to(120.0, 44.0);
+        let unfrozen = capture("widgets-tooltip-unfrozen");
+        assert!(unfrozen.as_slice()[80 * 1000 + 140].r > 20);
+        window.set_tooltip_freeze(true);
+        capture("");
+        capture("");
+        move_to(100.0, 44.0);
+        let frozen = capture("");
+        assert!(frozen.as_slice()[80 * 1000 + 140].r < 20);
+        window.set_tooltip_freeze(false);
+        capture("");
+        time.set(time.get() + Duration::from_millis(700));
+        capture("");
+        capture("");
+        move_to(110.0, 44.0);
+        let reconfigured = capture("");
+        assert!(reconfigured.as_slice()[80 * 1000 + 140].r > 20);
+        window.set_tooltip_freeze(true);
+        capture("");
+        move_to(100.0, 44.0);
+        capture("");
         let button_api = super::describe_component("SwagButton");
         assert!(button_api.parameters.contains("kind: ButtonKind"));
         assert_eq!(button_api.events, "clicked()");
@@ -336,7 +450,8 @@ mod tests {
         move_to(100.0, 44.0);
         capture("");
         time.set(time.get() + Duration::from_millis(700));
-        capture("widgets-api-tooltip");
+        let api_tooltip = capture("widgets-api-tooltip");
+        assert_eq!(api_tooltip.as_slice()[54 * 1000 + 102], backdrop);
         move_to(930.0, 822.0);
         capture("");
         time.set(time.get() + Duration::from_millis(700));
@@ -486,10 +601,21 @@ mod tests {
         assert!(!window.get_sheet_open());
         settle();
 
+        assert_eq!(window.get_navigation_height(), 72.0);
+        let navigation_before = capture("");
         click(226.0, 658.0);
         assert_eq!(window.get_navigation_selection(), 2);
         assert_eq!(window.get_navigation_action(), "projects");
         assert_eq!(window.get_navigation_events(), 1);
+        capture("");
+        time.set(time.get() + Duration::from_millis(120));
+        let navigation_motion = capture("widgets-navigation-motion");
+        assert!(
+            navigation_motion.as_slice()[636 * 1000 + 146].r
+                > navigation_before.as_slice()[636 * 1000 + 146].r + 20,
+            "Navigation indicator does not slide through the intermediate item"
+        );
+        settle();
         click(146.0, 658.0);
         assert_eq!(window.get_navigation_events(), 1);
         key(Key::Tab);
@@ -523,14 +649,22 @@ mod tests {
         window.set_navigation_enabled(true);
         window.set_navigation_labels(false);
         settle();
-        click(146.0, 650.0);
+        assert_eq!(window.get_navigation_height(), 56.0);
+        assert_eq!(window.get_navigation_width(), 276.0);
+        window.set_navigation_gap(10.0);
+        settle();
+        assert_eq!(window.get_navigation_width(), 292.0);
+        click(166.0, 650.0);
         assert_eq!(window.get_navigation_selection(), 2);
         assert_eq!(window.get_navigation_events(), 4);
+        settle();
+        capture("widgets-navigation-gap");
         window.set_navigation_items(Rc::new(slint::VecModel::default()).into());
         settle();
         window.invoke_choose_navigation(0);
         assert_eq!(window.get_navigation_events(), 4);
         window.set_navigation_items(navigation_items.into());
+        window.set_navigation_gap(0.0);
         window.set_navigation_labels(true);
         window.set_navigation_selection(0);
 
@@ -588,6 +722,26 @@ mod tests {
         move_to(980.0, 850.0);
         settle();
         assert!(!window.window().has_active_animations());
+        window.set_show_typography(true);
+        settle();
+        capture("typography-light");
+        let heading_size = window.get_heading_size();
+        window.global::<swag_ui::SwagTheme>().set_font_size(18.0);
+        settle();
+        assert!(window.get_heading_size() > heading_size);
+        let narrow_height = window.get_paragraph_height();
+        window.set_typography_width(600.0);
+        settle();
+        assert!(window.get_paragraph_height() < narrow_height);
+        window.global::<swag_ui::SwagTheme>().set_font_size(15.0);
+        window.global::<swag_ui::SwagTheme>().set_light(false);
+        window.set_typography_width(260.0);
+        settle();
+        capture("typography-dark");
+        let text_api = super::describe_component("SwagText");
+        assert!(text_api.parameters.contains("text: string"));
+        assert!(text_api.parameters.contains("h1, h2, h3, h4, h5, h6"));
+        assert!(text_api.parameters.contains("font-size: length"));
         window.hide().unwrap();
     }
 

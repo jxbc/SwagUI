@@ -80,6 +80,7 @@ fn generate_component_help(output: &std::path::Path) {
                                 }
                                 "ButtonSize" => " (regular, small)",
                                 "CodeInputMode" => " (number, text, key)",
+                                "TextKind" => " (body, h1, h2, h3, h4, h5, h6, caption)",
                                 _ => "",
                             };
                             let read_only = if prefix == "out property <" {
@@ -115,6 +116,24 @@ fn generate_component_help(output: &std::path::Path) {
             components.insert(name, api);
         }
     }
+    components.insert(
+        "Text".into(),
+        ComponentApi {
+            parameters: [
+                ("text", "string"),
+                ("font-family", "string"),
+                ("font-size", "length"),
+                ("font-weight", "int"),
+                ("color", "color"),
+                ("wrap", "TextWrap"),
+                ("overflow", "TextOverflow"),
+            ]
+            .into_iter()
+            .map(|(name, kind)| (name.into(), format!("{name}: {kind}")))
+            .collect(),
+            ..Default::default()
+        },
+    );
     let mut generated = String::from(
         "fn describe_component(name: &str) -> swag_ui::SwagComponentInfo {\nmatch name {\n",
     );
@@ -148,6 +167,16 @@ fn generate_component_help(output: &std::path::Path) {
             ancestor = components.get(&api.base);
         }
         let priority: &[&str] = match name.as_str() {
+            "SwagText" => &[
+                "text",
+                "kind",
+                "font-size",
+                "font-weight",
+                "color",
+                "wrap",
+                "overflow",
+                "font-family",
+            ],
             "SwagInput" => &[
                 "text",
                 "label",
@@ -228,6 +257,11 @@ _ => swag_ui::SwagComponentInfo { name: name.into(), ..Default::default() }
 }
 
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+    {
+        println!("cargo:rustc-link-arg-bin=swag-ui=/STACK:8388608");
+    }
     let output = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     generate_component_help(&output);
     println!("cargo:rerun-if-changed=assets/phone-wallpaper.png");

@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { SwagNavigationBar, SwagNavigationItem, SwagCollapse, SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
+import { SwagText, SwagNavigationBar, SwagNavigationItem, SwagCollapse, SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
 
 component Caption inherits Text {
     color: SwagTheme.secondary;
@@ -1379,6 +1379,32 @@ export component AppWindow inherits Window {
                     code: root.code-examples[code-language.current-index].code;
                     copied => { root.last-action = "Code copied"; }
                 }
+            }
+
+            Rectangle { height: 1px; background: #222020; }
+
+            VerticalLayout {
+                spacing: 18px;
+                SectionTitle { text: "Typography"; }
+                HorizontalLayout {
+                    spacing: 40px;
+                    VerticalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        SwagText { kind: h1; text: "Heading 1"; }
+                        SwagText { kind: h2; text: "Heading 2"; }
+                        SwagText { kind: h3; text: "Heading 3"; }
+                    }
+                    VerticalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        SwagText { kind: h4; text: "Heading 4"; }
+                        SwagText { kind: h5; text: "Heading 5"; }
+                        SwagText { kind: h6; text: "Heading 6"; }
+                    }
+                }
+                SwagText { text: "Body text"; }
+                SwagText { kind: caption; text: "Caption"; }
             }
 
             Rectangle { height: 1px; background: #222020; }

@@ -34,6 +34,7 @@ export global SwagTheme {
     in-out property <string> font-family: "Onest";
     in-out property <length> font-size: 15px;
     in-out property <duration> motion: 160ms;
+    in-out property <bool> freeze-show-on-move: true;
 }
 
 export enum ButtonKind { solid, soft, muted, glass, success, danger, blue, ghost }
@@ -43,6 +44,8 @@ export enum ButtonSize { regular, small }
 export enum AlertKind { neutral, info, success, warning, danger }
 
 export enum CodeInputMode { number, text, key }
+
+export enum TextKind { body, h1, h2, h3, h4, h5, h6, caption }
 
 export struct CodeEdit {
     cells: [string],
@@ -149,8 +152,9 @@ component TooltipApiSection inherits VerticalLayout {
 
 export component SwagTooltip inherits Rectangle {
     init => { WidgetLogic.prepare-tooltip(); }
-    accessible-role: none;
-    accessible-id: "swag-tooltip-content";
+    accessible-role: groupbox;
+    accessible-id: root.freeze-show-on-move ? "swag-tooltip-content-freeze" : "swag-tooltip-content";
+    in property <bool> freeze-show-on-move: SwagTheme.freeze-show-on-move;
     in property <string> title;
     in property <string> text;
     in property <string> usage;
@@ -184,6 +188,7 @@ export component SwagApiHint inherits Rectangle {
     in property <string> text;
     in property <bool> api-enabled: true;
     in property <bool> host-enabled: true;
+    in property <bool> freeze-show-on-move: SwagTheme.freeze-show-on-move;
     private property <bool> detailed: root.api-enabled && SwagApiHelp.enabled && root.name != "";
     private property <SwagComponentInfo> info: SwagApiHelp.describe(root.name);
     x: 0px; y: 0px; width: 100%; height: 100%;
@@ -191,6 +196,7 @@ export component SwagApiHint inherits Rectangle {
     if root.visible: Tooltip {
         HorizontalLayout {
             SwagTooltip {
+                freeze-show-on-move: root.freeze-show-on-move;
                 title: root.detailed ? (root.info.name == "" ? root.name : root.info.name) : "";
                 text: root.text;
                 usage: root.detailed ? root.info.usage : "";
@@ -200,6 +206,18 @@ export component SwagApiHint inherits Rectangle {
             }
         }
     }
+}
+
+export component SwagText inherits Text {
+    in property <string> api-name: "SwagText";
+    in property <bool> api-help: true;
+    in property <TextKind> kind: body;
+    font-family: SwagTheme.font-family;
+    font-size: SwagTheme.font-size * (root.kind == TextKind.h1 ? 40 : root.kind == TextKind.h2 ? 32 : root.kind == TextKind.h3 ? 28 : root.kind == TextKind.h4 ? 24 : root.kind == TextKind.h5 ? 20 : root.kind == TextKind.h6 ? 16 : root.kind == TextKind.caption ? 12 : 15) / 15;
+    font-weight: root.kind == TextKind.h1 || root.kind == TextKind.h2 ? 700 : root.kind == TextKind.body || root.kind == TextKind.caption ? 400 : 600;
+    color: root.kind == TextKind.caption ? SwagTheme.secondary : SwagTheme.foreground;
+    wrap: word-wrap;
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
 }
 
 export component SwagSpinner inherits Rectangle {
@@ -236,6 +254,7 @@ export component SwagButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> loading: false;
     in property <string> tooltip;
+    in property <bool> freeze-show-on-move: SwagTheme.freeze-show-on-move;
     in property <bool> compact: false;
     in property <bool> stretch: false;
     in property <string> font-family: SwagTheme.font-family;
@@ -374,7 +393,7 @@ export component SwagButton inherits Rectangle {
         background: transparent;
     }
 
-    SwagApiHint { name: root.api-name; api-enabled: root.api-help; text: root.tooltip; host-enabled: root.enabled; }
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; text: root.tooltip; host-enabled: root.enabled; freeze-show-on-move: root.freeze-show-on-move; }
 }
 
 export component SwagFileButton inherits SwagButton {
@@ -887,8 +906,14 @@ export component SwagNavigationBar inherits Rectangle {
     in-out property <int> current-index: 0;
     in property <bool> show-labels: true;
     in property <bool> enabled: true;
+    in property <bool> animated: true;
     in property <length> item-width: root.show-labels ? 80px : 48px;
+    in property <length> gap: root.show-labels ? 0px : 6px;
+    private property <length> effective-gap: max(0px, root.gap);
+    private property <float> indicator-index: max(0, min(root.current-index, root.items.length - 1));
     callback selected(int, string);
+
+    animate indicator-index { duration: root.animated ? SwagTheme.motion * 1.5 : 0ms; easing: ease-in-out; }
 
     public function choose(index: int) {
         if !root.enabled || index < 0 || index >= root.items.length || root.items[index].disabled { return; }
@@ -896,9 +921,9 @@ export component SwagNavigationBar inherits Rectangle {
         root.selected(index, root.items[index].id);
     }
 
-    width: root.items.length * root.item-width + 12px;
+    width: root.items.length * root.item-width + max(0, root.items.length - 1) * root.effective-gap + 12px;
     horizontal-stretch: 0;
-    height: root.show-labels ? 76px : 60px;
+    height: root.show-labels ? 72px : 56px;
     visible: root.items.length > 0;
     border-radius: self.height / 2;
     background: SwagTheme.surface.with-alpha(0.94);
@@ -908,9 +933,19 @@ export component SwagNavigationBar inherits Rectangle {
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 6px;
 
+    Rectangle {
+        visible: root.current-index >= 0 && root.current-index < root.items.length;
+        x: 6px + root.indicator-index * (self.width + root.effective-gap);
+        y: 6px;
+        width: max(0px, root.width - 12px - max(0, root.items.length - 1) * root.effective-gap) / max(1, root.items.length);
+        height: root.height - 12px;
+        border-radius: self.height / 2;
+        background: SwagTheme.light ? SwagTheme.raised : SwagTheme.tabs-indicator;
+    }
+
     HorizontalLayout {
         padding: 6px;
-        spacing: 0px;
+        spacing: root.effective-gap;
         for item[index] in root.items: SwagButton {
             api-help: false;
             text: item.text;
@@ -921,7 +956,7 @@ export component SwagNavigationBar inherits Rectangle {
             height: root.height - 12px;
             border-radius: self.height / 2;
             enabled: root.enabled && !item.disabled;
-            background: root.current-index == index ? (SwagTheme.light ? SwagTheme.raised : SwagTheme.tabs-indicator) : transparent;
+            background: transparent;
             foreground: root.current-index == index ? SwagTheme.foreground : SwagTheme.secondary;
             accessible-item-index: index;
             accessible-item-selectable: true;
@@ -2157,7 +2192,8 @@ export component SwagInput inherits VerticalLayout {
         border-radius: root.rounded ? min(self.height / 2, self.width / 2) : SwagTheme.radius;
         background: !root.enabled ? SwagTheme.disabled-surface : touch.has-hover ? SwagTheme.input-hover : SwagTheme.surface;
         border-width: 1px;
-        border-color: root.error != "" ? SwagTheme.danger : !root.enabled ? SwagTheme.border : root.has-focus ? SwagTheme.input-focus-border : touch.has-hover ? SwagTheme.input-hover-border : root.rounded ? SwagTheme.foreground.with-alpha(0.2) : SwagTheme.border;
+        private property <color> outline-color: root.error != "" ? SwagTheme.danger : !root.enabled ? SwagTheme.border : root.has-focus ? SwagTheme.input-focus-border : touch.has-hover ? SwagTheme.input-hover-border : root.rounded ? SwagTheme.foreground : SwagTheme.border;
+        border-color: root.rounded ? self.outline-color.with-alpha(root.error != "" || root.has-focus || touch.has-hover ? 0.5 : 0.1) : self.outline-color;
         animate background, border-color { duration: SwagTheme.motion; }
 
         touch := TouchArea {
@@ -2246,6 +2282,10 @@ export component SwagInput inherits VerticalLayout {
                             }
                             key-pressed(event) => {
                                 if root.key-pressed(event) == EventResult.accept { return accept; }
+                                if !root.read-only && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && !event.modifiers.meta && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М") {
+                                    self.paste();
+                                    return accept;
+                                }
                                 if event.text == Key.Escape && root.suggestions-open {
                                     root.suggestions-open = false;
                                     return accept;

@@ -292,12 +292,18 @@ fn initialize_widgets(logic: &WidgetLogic<'_>, window: WindowGetter) {
         });
     });
     let pending = std::rc::Rc::new(std::cell::Cell::new(false));
+    let tooltip_trackers = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(
+        i_slint_core::item_tree::ItemWeak,
+        i_slint_core::properties::ChangeTracker,
+        std::rc::Rc<std::cell::RefCell<i_slint_core::item_tree::ItemWeak>>,
+    )>::new()));
     logic.on_prepare_tooltip(move || {
         if pending.replace(true) {
             return;
         }
         let pending = pending.clone();
         let window = window.clone();
+        let tooltip_trackers = tooltip_trackers.clone();
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             use i_slint_core::accessibility::AccessibleStringProperty;
             use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
@@ -312,21 +318,105 @@ fn initialize_widgets(logic: &WidgetLogic<'_>, window: WindowGetter) {
                 .filter(|popup| {
                     matches!(popup.window_kind, i_slint_core::window::WindowKind::ToolTip)
                 })
-                .map(|popup| popup.component.clone())
+                .map(|popup| (popup.component.clone(), popup.parent_item.clone()))
                 .collect::<Vec<_>>();
-            for tree in trees {
+            tooltip_trackers
+                .borrow_mut()
+                .retain(|(item, _, _)| item.upgrade().is_some());
+            for (tree, anchor) in trees {
                 ItemRc::new_root(tree).visit_descendants::<()>(|item| {
-                    if item
+                    let id = item
                         .accessible_string_property(AccessibleStringProperty::Id)
-                        .is_some_and(|id| id == "swag-tooltip-content")
-                    {
+                        .unwrap_or_default();
+                    if id == "swag-tooltip-content" || id == "swag-tooltip-content-freeze" {
+                        let mut trackers = tooltip_trackers.borrow_mut();
+                        if let Some((_, _, content)) =
+                            trackers.iter().find(|(item, _, _)| *item == anchor)
+                        {
+                            content.replace(item.downgrade());
+                        } else if anchor.upgrade().is_some_and(|item| {
+                            item.downcast::<i_slint_core::items::TooltipArea>()
+                                .is_some()
+                        }) {
+                            let content =
+                                std::rc::Rc::new(std::cell::RefCell::new(item.downgrade()));
+                            let tracker = i_slint_core::properties::ChangeTracker::default();
+                            tracker.init(
+                                (anchor.clone(), content.clone()),
+                                |(anchor, _)| {
+                                    let item = anchor.upgrade()?;
+                                    let area =
+                                        item.downcast::<i_slint_core::items::TooltipArea>()?;
+                                    let area = area.as_pin_ref();
+                                    Some((area.mouse_x(), area.mouse_y()))
+                                },
+                                |(anchor, content), position| {
+                                    use i_slint_core::input::MouseEvent;
+                                    use i_slint_core::items::Item;
+                                    let (Some(position), Some(item)) = (position, anchor.upgrade())
+                                    else {
+                                        return;
+                                    };
+                                    let Some(adapter) = item.window_adapter() else {
+                                        return;
+                                    };
+                                    let Some(area) =
+                                        item.downcast::<i_slint_core::items::TooltipArea>()
+                                    else {
+                                        return;
+                                    };
+                                    let area = area.as_pin_ref();
+                                    let freeze = content
+                                        .borrow()
+                                        .upgrade()
+                                        .and_then(|item| {
+                                            item.accessible_string_property(
+                                                AccessibleStringProperty::Id,
+                                            )
+                                        })
+                                        .is_some_and(|id| id == "swag-tooltip-content-freeze");
+                                    if !freeze || !area.has_hover() {
+                                        return;
+                                    }
+                                    let mut cursor = Default::default();
+                                    area.input_event(
+                                        &MouseEvent::Exit,
+                                        &adapter,
+                                        &item,
+                                        &mut cursor,
+                                    );
+                                    area.input_event_filter_before_children(
+                                        &MouseEvent::Moved {
+                                            position: i_slint_core::lengths::LogicalPoint::new(
+                                                position.0.get(),
+                                                position.1.get(),
+                                            ),
+                                            touch_finger_id: 0,
+                                            event_time: None,
+                                            history: Default::default(),
+                                        },
+                                        &adapter,
+                                        &item,
+                                        &mut cursor,
+                                    );
+                                },
+                            );
+                            trackers.push((anchor.clone(), tracker, content));
+                        }
                         let mut parent = item.parent_item(ParentItemTraversalMode::StopAtPopups);
                         while let Some(ancestor) = parent {
                             if let Some(rectangle) =
                                 ancestor.downcast::<i_slint_core::items::BorderRectangle>()
                             {
                                 rectangle.as_pin_ref().background.set(Default::default());
-                                rectangle.as_pin_ref().border_width.set(Default::default());
+                                rectangle.as_pin_ref().border_color.set(Default::default());
+                                break;
+                            }
+                            if let Some(rectangle) =
+                                ancestor.downcast::<i_slint_core::items::BasicBorderRectangle>()
+                            {
+                                rectangle.as_pin_ref().background.set(Default::default());
+                                rectangle.as_pin_ref().border_color.set(Default::default());
                                 break;
                             }
                             parent = ancestor.parent_item(ParentItemTraversalMode::StopAtPopups);

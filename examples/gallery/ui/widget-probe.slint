@@ -1,13 +1,21 @@
-import { SwagNavigationBar, SwagNavigationItem, SwagCollapse, MynaIcons, SwagTheme, SwagButton, SwagSlider, liquid-slider, SwagNumberInput, SwagDatePicker, SwagTimePicker, SwagChip, SwagBadge, SwagProgress, SwagSpinner, SwagList, SwagTable, SwagTreeView, SwagMenu, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagInput, SwagDate, SwagTime, SwagMenuItem, SwagTableRow } from "@swagui";
+import { SwagText, SwagNavigationBar, SwagNavigationItem, SwagCollapse, MynaIcons, SwagTheme, SwagButton, SwagSlider, liquid-slider, SwagNumberInput, SwagDatePicker, SwagTimePicker, SwagChip, SwagBadge, SwagProgress, SwagSpinner, SwagList, SwagTable, SwagTreeView, SwagMenu, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagInput, SwagDate, SwagTime, SwagMenuItem, SwagTableRow } from "@swagui";
 
 export component WidgetProbe inherits Window {
     width: 1000px; height: 900px;
     background: SwagTheme.background;
     default-font-family: SwagTheme.font-family;
     in-out property <bool> loading: false;
+    in-out property <bool> show-typography: false;
+    in-out property <length> typography-width: 260px;
+    out property <length> heading-size: heading.font-size;
+    out property <length> paragraph-height: paragraph.height;
+    in-out property <bool> tooltip-freeze: SwagTheme.freeze-show-on-move;
     in-out property <bool> navigation-enabled: true;
     in-out property <bool> navigation-labels: true;
+    in-out property <length> navigation-gap: root.navigation-labels ? 0px : 6px;
     in-out property <int> navigation-selection <=> navigation.current-index;
+    out property <length> navigation-height: navigation.height;
+    out property <length> navigation-width: navigation.width;
     in-out property <[SwagNavigationItem]> navigation-items: [
         { id: "home", text: "Home", icon: MynaIcons.home },
         { id: "blocked", text: "Blocked", icon: MynaIcons.search, disabled: true },
@@ -65,7 +73,7 @@ export component WidgetProbe inherits Window {
     public function confirm-time() { time.confirm(); }
     public function close-time() { time.close(); }
 
-    SwagButton { x: 20px; y: 20px; width: 160px; height: 48px; text: "Save project"; kind: blue; loading: root.loading; tooltip: "Save project"; clicked => { root.button-clicks += 1; } }
+    SwagButton { x: 20px; y: 20px; width: 160px; height: 48px; text: "Save project"; kind: blue; loading: root.loading; tooltip: "Save project"; freeze-show-on-move: root.tooltip-freeze; clicked => { root.button-clicks += 1; } }
     slider := SwagSlider { x: 220px; y: 20px; width: 300px; value <=> root.slider-value; enabled: root.slider-enabled; edited => { root.slider-edits += 1; } accepted => { root.slider-accepts += 1; } }
     liquid := liquid-slider { x: 550px; y: 20px; width: 300px; step: 0; value <=> root.liquid-value; }
     number := SwagNumberInput { x: 20px; y: 100px; width: 180px; minimum: -10; maximum: 10; step: 0.5; decimals: 1; value <=> root.number-value; }
@@ -87,6 +95,7 @@ export component WidgetProbe inherits Window {
         items: root.navigation-items;
         enabled: root.navigation-enabled;
         show-labels: root.navigation-labels;
+        gap: root.navigation-gap;
         current-index: 0;
         selected(index, id) => { root.navigation-events += 1; root.navigation-action = id; }
     }
@@ -105,4 +114,22 @@ export component WidgetProbe inherits Window {
     drawer := SwagDrawer { title: "Details"; panel-extent: 320px; SwagInput { label: "Name"; text: "SwagUI"; } SwagButton { text: "Done"; clicked => { drawer.close(); } } }
     sheet := SwagBottomSheet { title: "Volume"; panel-extent: 240px; SwagSlider { value: 60; } }
     SwagButton { x: 850px; y: 800px; width: 130px; text: "API"; }
+    Rectangle {
+        visible: root.show-typography;
+        background: SwagTheme.background;
+        VerticalLayout {
+            padding: 28px;
+            spacing: 12px;
+            alignment: start;
+            heading := SwagText { api-help: false; kind: h1; text: "Heading 1"; }
+            SwagText { api-help: false; kind: h2; text: "Heading 2"; }
+            SwagText { api-help: false; kind: h3; text: "Heading 3"; }
+            SwagText { api-help: false; kind: h4; text: "Heading 4"; }
+            SwagText { api-help: false; kind: h5; text: "Heading 5"; }
+            SwagText { api-help: false; kind: h6; text: "Heading 6"; }
+            paragraph := SwagText { api-help: false; width: root.typography-width; text: "Build interfaces with reusable components and a consistent type scale across your application."; }
+            SwagText { api-help: false; kind: caption; text: "Caption"; }
+            SwagText { api-help: false; text: "Custom text"; font-size: 18px; font-weight: 500; color: SwagTheme.accent; }
+        }
+    }
 }
