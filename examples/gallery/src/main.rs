@@ -113,6 +113,8 @@ fn search_suggestions(query: &str) -> Vec<slint::SharedString> {
         "Drag and drop",
         "Small buttons",
         "Rounded buttons",
+        "Flexible",
+        "Jelly",
         "Tabs",
         "Animated tabs",
         "Navigation bar",
@@ -398,6 +400,442 @@ mod tests {
         assert_eq!(window.get_table_selection(), -1);
         assert!((window.get_table_context_position().x - 20.0).abs() < 0.1);
         assert!((window.get_table_context_position().y - 62.0).abs() < 0.1);
+        window.hide().unwrap();
+    }
+
+    #[test]
+    fn jelly_controls_preserve_input_dragging_and_settle_after_release() {
+        use slint::ComponentHandle;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
+        use std::{cell::Cell, rc::Rc, time::Duration};
+
+        struct TestPlatform {
+            adapter: Rc<MinimalSoftwareWindow>,
+            time: Rc<Cell<Duration>>,
+        }
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.adapter.clone())
+            }
+            fn duration_since_start(&self) -> Duration {
+                self.time.get()
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let time = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(TestPlatform {
+            adapter: adapter.clone(),
+            time: time.clone(),
+        }))
+        .unwrap();
+        let window = event_probe::JellyProbe::new().unwrap();
+        window.set_blur_enabled(false);
+        adapter.set_size(slint::PhysicalSize::new(860, 560));
+        window.show().unwrap();
+        let render = |ms, name: &str| {
+            time.set(time.get() + Duration::from_millis(ms));
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(860, 560);
+            for _ in 0..3 {
+                slint::platform::update_timers_and_animations();
+                adapter.window().request_redraw();
+                adapter.draw_if_needed(|renderer| {
+                    renderer.render(pixels.make_mut_slice(), 860);
+                });
+            }
+            if !name.is_empty() {
+                if let Some(directory) = std::env::var_os("SWAG_UI_SNAPSHOT_DIR") {
+                    std::fs::create_dir_all(&directory).unwrap();
+                    image::save_buffer(
+                        std::path::PathBuf::from(directory).join(format!("jelly-{name}.png")),
+                        pixels.as_bytes(),
+                        860,
+                        560,
+                        image::ColorType::Rgb8,
+                    )
+                    .unwrap();
+                }
+            }
+            pixels
+        };
+        let pointer = |x, y, pressed| {
+            let position = slint::LogicalPosition::new(x, y);
+            window.window().dispatch_event(if pressed {
+                WindowEvent::PointerPressed {
+                    position,
+                    button: PointerEventButton::Left,
+                }
+            } else {
+                WindowEvent::PointerReleased {
+                    position,
+                    button: PointerEventButton::Left,
+                }
+            });
+        };
+        let moved = |x, y| {
+            window.window().dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x, y),
+            })
+        };
+        let idle = render(1000, "idle");
+        assert!(!window.window().has_active_animations());
+        assert_eq!(window.get_button_height(), 48.0);
+        assert!(window.get_button_width() < 200.0);
+        moved(43.0, 100.0);
+        render(0, "");
+        let left = render(180, "hover-left");
+        moved(40.0 + window.get_button_width() - 3.0, 100.0);
+        render(0, "");
+        let right = render(180, "hover-right");
+        assert!(idle.as_bytes() != left.as_bytes());
+        assert!(left.as_bytes() != right.as_bytes());
+        pointer(80.0, 100.0, true);
+        render(0, "");
+        render(80, "press");
+        assert_eq!(window.get_clicks(), 0);
+        pointer(80.0, 100.0, false);
+        assert_eq!(window.get_clicks(), 1);
+        render(0, "");
+        render(80, "wave");
+        render(100, "wave-late");
+        render(140, "wave-far");
+        render(140, "wave-return");
+        render(420, "");
+        render(16, "button-settled");
+        assert!(!window.window().has_active_animations());
+        pointer(434.0, 100.0, true);
+        pointer(434.0, 100.0, false);
+        assert!(window.get_checked());
+        assert_eq!(window.get_check_events(), 1);
+        pointer(80.0, 280.0, true);
+        render(0, "");
+        render(80, "input-press");
+        pointer(80.0, 280.0, false);
+        assert!(window.get_input_focused());
+        window.invoke_select_input();
+        window.window().dispatch_event(WindowEvent::KeyPressed {
+            text: "Hello 🌍".into(),
+        });
+        assert_eq!(window.get_value(), "Hello 🌍");
+        assert_eq!(window.get_edits(), 1);
+        render(700, "input");
+        pointer(662.0, 100.0, true);
+        render(40, "switch-tap-down");
+        pointer(662.0, 100.0, false);
+        render(0, "");
+        render(110, "switch-hop");
+        assert!(window.get_switch_checked());
+        render(240, "");
+        pointer(694.0, 100.0, true);
+        pointer(694.0, 100.0, false);
+        render(0, "");
+        render(400, "");
+        assert!(!window.get_switch_checked());
+        pointer(662.0, 100.0, true);
+        render(0, "");
+        render(120, "");
+        render(220, "switch-held");
+        moved(750.0, 158.0);
+        render(16, "switch-pulled");
+        assert!(window.get_switch_dragging());
+        assert!(!window.get_switch_checked());
+        pointer(750.0, 158.0, false);
+        assert!(!window.get_switch_dragging());
+        assert!(window.get_switch_checked());
+        assert_eq!(window.get_switch_events(), 3);
+        render(130, "switch-rebound");
+        render(600, "switch-settled");
+        pointer(172.0, 394.0, true);
+        render(120, "tabs-held");
+        moved(435.0, 442.0);
+        render(16, "tabs-pulled");
+        assert!(window.get_tab_dragging());
+        pointer(435.0, 442.0, false);
+        assert!(!window.get_tab_dragging());
+        assert_eq!(window.get_tab_index(), 1);
+        assert_eq!(window.get_tab_events(), 1);
+        render(130, "tabs-rebound");
+        window.window().dispatch_event(WindowEvent::PointerExited);
+        render(1000, "settled");
+        assert!(!window.window().has_active_animations());
+        window.set_effects_animated(false);
+        pointer(80.0, 100.0, true);
+        render(0, "");
+        pointer(80.0, 100.0, false);
+        render(0, "");
+        assert!(!window.window().has_active_animations());
+        window.set_controls_enabled(false);
+        let clicks = window.get_clicks();
+        pointer(80.0, 100.0, true);
+        pointer(80.0, 100.0, false);
+        assert_eq!(window.get_clicks(), clicks);
+        window.hide().unwrap();
+    }
+
+    #[test]
+    fn lazy_rendering_unloads_content_preserves_space_and_sizes_flexible_buttons() {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
+        use slint::{ComponentHandle, Model};
+        use std::{cell::Cell, rc::Rc, time::Duration};
+
+        struct TestPlatform {
+            adapter: Rc<MinimalSoftwareWindow>,
+            time: Rc<Cell<Duration>>,
+        }
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.adapter.clone())
+            }
+            fn duration_since_start(&self) -> Duration {
+                self.time.get()
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let time = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(TestPlatform {
+            adapter: adapter.clone(),
+            time: time.clone(),
+        }))
+        .unwrap();
+        let window = event_probe::RenderingProbe::new().unwrap();
+        let messages = Rc::new(slint::VecModel::from(
+            (0..1000)
+                .map(|index| slint::SharedString::from(format!("Message {index}")))
+                .collect::<Vec<_>>(),
+        ));
+        window.set_messages(messages.clone().into());
+        let config = window.global::<swag_ui::SwagConfig>();
+        config.set_render_margin(40.0);
+        adapter.set_size(slint::PhysicalSize::new(640, 480));
+        window.show().unwrap();
+        let render = || {
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(640, 480);
+            for _ in 0..8 {
+                time.set(time.get() + Duration::from_millis(20));
+                slint::platform::update_timers_and_animations();
+                adapter.window().request_redraw();
+                adapter.draw_if_needed(|renderer| {
+                    renderer.render(pixels.make_mut_slice(), 640);
+                });
+            }
+            pixels
+        };
+        render();
+        let first_views = window.get_message_views();
+        assert!(first_views > 0 && first_views < 100);
+        window.set_history_y(-20000.0);
+        render();
+        assert!(window.get_message_views() > first_views);
+        assert!(window.get_message_views() < 100);
+        messages.push("Newest message".into());
+        window.set_history_y(0.0);
+        render();
+        assert_eq!(window.get_messages().row_count(), 1001);
+        assert_eq!(messages.row_data(0).unwrap(), "Message 0");
+        assert!(std::ptr::eq(
+            window
+                .get_messages()
+                .as_any()
+                .downcast_ref::<slint::VecModel<slint::SharedString>>()
+                .unwrap(),
+            messages.as_ref(),
+        ));
+        assert!(!window.get_active());
+        assert_eq!(window.get_creations(), 0);
+        assert_eq!(window.get_lazy_height(), 140.0);
+        assert!(!window.get_measured_active());
+        assert_eq!(window.get_measurements(), 1);
+        assert_eq!(window.get_measured_height(), 80.0);
+        window.set_section_width(300.0);
+        render();
+        assert!(!window.get_measured_active());
+        assert_eq!(window.get_measured_height(), 100.0);
+        window.set_section_width(240.0);
+        render();
+        assert!(!window.get_measured_active());
+        assert_eq!(window.get_measured_height(), 80.0);
+        assert!(!window.window().has_active_animations());
+        assert_eq!(window.get_flexible_height(), window.get_regular_height());
+        assert_eq!(window.get_flexible_height(), 48.0);
+        assert_eq!(window.get_ghost_height(), 48.0);
+        assert_eq!(window.get_small_height(), 36.0);
+        assert!((window.get_flexible_width() - window.get_label_width() - 44.0).abs() < 1.0);
+        let short_width = window.get_flexible_width();
+        window.set_button_icon(true);
+        render();
+        assert!((window.get_flexible_width() - short_width - 28.0).abs() < 1.0);
+        window.set_button_padding(30.0);
+        render();
+        assert!((window.get_flexible_width() - short_width - 44.0).abs() < 1.0);
+        window.set_button_text("Save all changes".into());
+        render();
+        assert!(window.get_flexible_width() > short_width + 80.0);
+        window.set_button_icon(false);
+        window.set_button_text("OK".into());
+        window.set_button_padding(22.0);
+        window.set_button_stretch(true);
+        render();
+        assert!(
+            window.get_flexible_width() > short_width + 40.0,
+            "Stretched width: {}, content width: {short_width}",
+            window.get_flexible_width(),
+        );
+        window.set_button_stretch(false);
+        render();
+        let click = || {
+            let position = slint::LogicalPosition::new(45.0, 300.0);
+            window.window().dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            window
+                .window()
+                .dispatch_event(WindowEvent::PointerReleased {
+                    position,
+                    button: PointerEventButton::Left,
+                });
+        };
+        click();
+        assert_eq!(window.get_clicks(), 1);
+        window.set_button_loading(true);
+        render();
+        assert!((window.get_flexible_width() - short_width).abs() < 1.0);
+        click();
+        assert_eq!(window.get_clicks(), 1);
+        window.set_button_loading(false);
+        window.set_scroll_y(-140.0);
+        render();
+        assert!(window.get_active());
+        assert_eq!(window.get_creations(), 1);
+        window.set_scroll_y(0.0);
+        render();
+        assert!(!window.get_active());
+        assert_eq!(window.get_lazy_height(), 140.0);
+        assert!(!window.window().has_active_animations());
+        window.set_value("Changed".into());
+        window.set_scroll_y(-220.0);
+        render();
+        let position = slint::LogicalPosition::new(90.0, 120.0);
+        window.window().dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "!".into() });
+        assert!(window.get_value().contains('!'));
+        let edited = window.get_value();
+        window.set_scroll_y(0.0);
+        render();
+        assert!(!window.get_active());
+        window.set_scroll_y(-220.0);
+        let pixels = render();
+        assert!(window.get_active());
+        assert_eq!(window.get_creations(), 3);
+        assert_eq!(window.get_value(), edited);
+        if let Some(directory) = std::env::var_os("SWAG_UI_SNAPSHOT_DIR") {
+            std::fs::create_dir_all(&directory).unwrap();
+            image::save_buffer(
+                std::path::PathBuf::from(directory).join("lazy-flexible.png"),
+                pixels.as_bytes(),
+                640,
+                480,
+                image::ColorType::Rgb8,
+            )
+            .unwrap();
+        }
+        window.set_scroll_y(-80.0);
+        window.set_clip_height(300.0);
+        render();
+        assert!(window.get_active());
+        window.set_clip_height(140.0);
+        render();
+        assert!(!window.get_active());
+        config.set_lazy_rendering(false);
+        render();
+        assert!(window.get_active());
+        assert!(window.get_measured_active());
+        config.set_lazy_rendering(true);
+        render();
+        assert!(!window.get_active());
+        assert!(!window.get_measured_active());
+        window.set_keep_alive(true);
+        window.set_scroll_y(-220.0);
+        render();
+        let creations = window.get_creations();
+        window.set_scroll_y(0.0);
+        render();
+        assert!(window.get_active());
+        assert_eq!(window.get_creations(), creations);
+        window.hide().unwrap();
+        drop(config);
+        drop(window);
+
+        let window = super::AppWindow::new().unwrap();
+        adapter.set_size(slint::PhysicalSize::new(1280, 900));
+        window.show().unwrap();
+        let config = window.global::<swag_ui::SwagConfig>();
+        let render = || {
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(1280, 900);
+            for _ in 0..8 {
+                time.set(time.get() + Duration::from_millis(100));
+                slint::platform::update_timers_and_animations();
+                adapter.window().request_redraw();
+                adapter.draw_if_needed(|renderer| {
+                    renderer.render(pixels.make_mut_slice(), 1280);
+                });
+            }
+            pixels
+        };
+        render();
+        assert!(!window.window().has_active_animations());
+        config.set_lazy_rendering(false);
+        render();
+        config.set_lazy_rendering(true);
+        let pixels = render();
+        assert!(!window.window().has_active_animations());
+        if let Some(directory) = std::env::var_os("SWAG_UI_SNAPSHOT_DIR") {
+            image::save_buffer(
+                std::path::PathBuf::from(directory).join("gallery-lazy.png"),
+                pixels.as_bytes(),
+                1280,
+                900,
+                image::ColorType::Rgb8,
+            )
+            .unwrap();
+        }
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(300.0, 500.0),
+                delta_x: 0.0,
+                delta_y: -650.0,
+            });
+        for light in [false, true] {
+            window.global::<swag_ui::SwagTheme>().set_light(light);
+            let pixels = render();
+            if let Some(directory) = std::env::var_os("SWAG_UI_SNAPSHOT_DIR") {
+                image::save_buffer(
+                    std::path::PathBuf::from(directory).join(if light {
+                        "gallery-flexible-light.png"
+                    } else {
+                        "gallery-flexible-dark.png"
+                    }),
+                    pixels.as_bytes(),
+                    1280,
+                    900,
+                    image::ColorType::Rgb8,
+                )
+                .unwrap();
+            }
+        }
         window.hide().unwrap();
     }
 

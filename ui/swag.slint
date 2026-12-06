@@ -77,6 +77,11 @@ export component FormData inherits Rectangle {
     @children
 }
 
+export global SwagConfig {
+    in-out property <bool> lazy-rendering: true;
+    in-out property <length> render-margin: 200px;
+}
+
 export global SwagTheme {
     in-out property <bool> light: false;
     in-out property <color> accent: #2563eb;
@@ -168,6 +173,9 @@ export global SwagTheme {
     in-out property <color> warning-badge-dark: #ffd16a;
     in-out property <color> slider-thumb: #e9ecf8;
     in-out property <color> black: #000000;
+    in-out property <color> jelly-surface: SwagTheme.light ? #80808820 : #a0a0ac2b;
+    in-out property <color> jelly-highlight: #ffffff;
+    in-out property <length> jelly-blur: 8px;
 }
 
 export struct SwagPointer {
@@ -338,6 +346,39 @@ export component SwagEvents inherits Rectangle {
     }
 }
 
+export component SwagLazy inherits Rectangle {
+    in property <bool> enabled: SwagConfig.lazy-rendering;
+    in property <length> preload: SwagConfig.render-margin;
+    in property <length> estimated-height: 0px;
+    in property <bool> keep-alive: false;
+    out property <bool> active: !root.enabled || (root.measured-height <= 0px && root.estimated-height <= 0px) || observer.on-lazy-screen || (root.keep-alive && root.visited);
+    private property <length> measured-height: 0px;
+    private property <bool> visited: false;
+    height: root.active ? max(1px, content.min-height) : max(1px, root.measured-height > 0px ? root.measured-height : root.estimated-height);
+    vertical-stretch: 0;
+    changed width => {
+        if !root.active && root.estimated-height <= 0px { root.measured-height = 0px; }
+    }
+
+    observer := SwagEvents {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        lazy-screen-enabled: root.enabled;
+        lazy-margin: root.preload;
+        lazy-once: root.keep-alive;
+        onLazyScreen(state) => { if state { root.visited = true; } }
+    }
+    content := VerticalLayout {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        spacing: 0px;
+        padding: 0px;
+        alignment: start;
+        changed min-height => {
+            if root.active && self.min-height > 0px { root.measured-height = self.min-height; }
+        }
+        @children
+    }
+}
+
 export struct SwagMotion {
     opacity: float, x: length, y: length, scale-x: float, scale-y: float, rotation: angle,
 }
@@ -404,7 +445,192 @@ export component Animate inherits SwagEvents {
     }
 }
 
-export enum ButtonKind { solid, soft, muted, glass, success, danger, blue, ghost }
+component JellyPulse inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <duration> duration: 580ms;
+    out property <bool> running: false;
+    out property <float> progress: root.running ? min(1, (animation-tick() - root.started) / (root.duration > 0ms ? root.duration : 1ms)) : 1;
+    private property <duration> started;
+    width: 0px; height: 0px;
+    public function play() {
+        if !root.enabled { return; }
+        root.started = animation-tick();
+        root.running = true;
+        finish.start();
+        finish.restart();
+    }
+    public function stop() { finish.stop(); root.running = false; }
+    changed enabled => { if !root.enabled { root.stop(); } }
+    finish := Timer { interval: root.duration; running: false; triggered => { finish.stop(); root.running = false; } }
+}
+
+component JellyContour inherits Path {
+    in property <length> surface-width;
+    in property <length> surface-height;
+    in property <length> radius;
+    in property <length> point-x;
+    in property <length> point-y;
+    in property <length> click-x;
+    in property <length> click-y;
+    in property <float> pressure;
+    in property <float> strength: 1;
+    in property <bool> wave-active;
+    in property <float> wave-progress;
+    in property <float> wave-variation: 0.5;
+    in property <length> top-pull;
+    in property <length> right-pull;
+    in property <length> bottom-pull;
+    in property <length> left-pull;
+    private property <float> l: 16;
+    private property <float> t: 16;
+    private property <float> r: 16 + root.surface-width / 1px;
+    private property <float> b: 16 + root.surface-height / 1px;
+    private property <float> radius-value: max(0, min(root.radius / 1px, min(root.r - root.l, root.b - root.t) / 2));
+    function wave(x: float, y: float) -> float {
+        if !root.wave-active { return 0; }
+        let dx = x - 16 - root.click-x / 1px;
+        let dy = y - 16 - root.click-y / 1px;
+        let distance = sqrt(dx * dx + dy * dy);
+        let reach = max(root.surface-width, root.surface-height) / 1px * 1.2;
+        let phase = (root.wave-progress - distance / max(1, reach) * 0.54) / 0.46;
+        if phase <= 0 || phase >= 1 { return 0; }
+        let primary = sin(phase * 360deg) * 0.84;
+        let secondary = sin(phase * (480deg + root.wave-variation * 120deg) + root.wave-variation * 60deg) * 0.16;
+        return (primary + secondary) * sin(phase * 180deg) * (1 - root.wave-progress * 0.35) * root.strength * (3.4 + root.wave-variation * 0.4);
+    }
+    private property <[float]> top-wave: [root.wave(root.l, root.t), root.wave(root.l + (root.r - root.l) * 0.125, root.t), root.wave(root.l + (root.r - root.l) * 0.25, root.t), root.wave(root.l + (root.r - root.l) * 0.375, root.t), root.wave(root.l + (root.r - root.l) * 0.5, root.t), root.wave(root.l + (root.r - root.l) * 0.625, root.t), root.wave(root.l + (root.r - root.l) * 0.75, root.t), root.wave(root.l + (root.r - root.l) * 0.875, root.t), root.wave(root.r, root.t)];
+    private property <[float]> bottom-wave: [root.wave(root.l, root.b), root.wave(root.l + (root.r - root.l) * 0.125, root.b), root.wave(root.l + (root.r - root.l) * 0.25, root.b), root.wave(root.l + (root.r - root.l) * 0.375, root.b), root.wave(root.l + (root.r - root.l) * 0.5, root.b), root.wave(root.l + (root.r - root.l) * 0.625, root.b), root.wave(root.l + (root.r - root.l) * 0.75, root.b), root.wave(root.l + (root.r - root.l) * 0.875, root.b), root.wave(root.r, root.b)];
+    function sampled-wave(x: float, y: float) -> float {
+        let u = clamp((x - root.l) / max(1, root.r - root.l) * 8, 0, 8);
+        let index = min(7, floor(u));
+        let mix = u - index;
+        let top = root.top-wave[index] * (1 - mix) + root.top-wave[index + 1] * mix;
+        let bottom = root.bottom-wave[index] * (1 - mix) + root.bottom-wave[index + 1] * mix;
+        let v = clamp((y - root.t) / max(1, root.b - root.t), 0, 1);
+        return top * (1 - v) + bottom * v;
+    }
+    function dx(x: float, y: float) -> float {
+        let u = clamp((x - root.l) / max(1, root.r - root.l), 0, 1);
+        let side = max(0, 1 - abs(y - 16 - root.point-y / 1px) / max(1, (root.b - root.t) / 2));
+        let local = max(0, 1 - abs(y - 16 - root.click-y / 1px) / max(24, root.surface-height / 1px));
+        return x + (root.left-pull / 1px * (1 - u) + root.right-pull / 1px * u) * side + root.pressure * root.strength * local * local * (0.5 - u) * 2 + root.sampled-wave(x, y) * (u * 2 - 1) * 0.4;
+    }
+    function dy(x: float, y: float) -> float {
+        let v = clamp((y - root.t) / max(1, root.b - root.t), 0, 1);
+        let hover = max(0, 1 - abs(x - 16 - root.point-x / 1px) / max(1, (root.r - root.l) / 2));
+        let local = max(0, 1 - abs(x - 16 - root.click-x / 1px) / max(24, root.surface-height / 1px * 0.85));
+        let dent = local * local * (3 - 2 * local) * root.pressure * root.strength;
+        return y + (root.top-pull / 1px * (1 - v) + root.bottom-pull / 1px * v) * hover + dent * (0.5 - v) * 3.5 + root.sampled-wave(x, y) * (v * 2 - 1);
+    }
+    function ex(u: float) -> float { return root.l + root.radius-value + (root.r - root.l - 2 * root.radius-value) * u; }
+    function ey(v: float) -> float { return root.t + root.radius-value + (root.b - root.t - 2 * root.radius-value) * v; }
+    x: -16px; y: -16px;
+    width: root.surface-width + 32px; height: root.surface-height + 32px;
+    fit: preserve;
+    MoveTo { x: root.dx(root.l + root.radius-value, root.t); y: root.dy(root.l + root.radius-value, root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.041667), root.t); control-1-y: root.dy(root.ex(0.041667), root.t); control-2-x: root.dx(root.ex(0.083333), root.t); control-2-y: root.dy(root.ex(0.083333), root.t); x: root.dx(root.ex(0.125000), root.t); y: root.dy(root.ex(0.125000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.166667), root.t); control-1-y: root.dy(root.ex(0.166667), root.t); control-2-x: root.dx(root.ex(0.208333), root.t); control-2-y: root.dy(root.ex(0.208333), root.t); x: root.dx(root.ex(0.250000), root.t); y: root.dy(root.ex(0.250000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.291667), root.t); control-1-y: root.dy(root.ex(0.291667), root.t); control-2-x: root.dx(root.ex(0.333333), root.t); control-2-y: root.dy(root.ex(0.333333), root.t); x: root.dx(root.ex(0.375000), root.t); y: root.dy(root.ex(0.375000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.416667), root.t); control-1-y: root.dy(root.ex(0.416667), root.t); control-2-x: root.dx(root.ex(0.458333), root.t); control-2-y: root.dy(root.ex(0.458333), root.t); x: root.dx(root.ex(0.500000), root.t); y: root.dy(root.ex(0.500000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.541667), root.t); control-1-y: root.dy(root.ex(0.541667), root.t); control-2-x: root.dx(root.ex(0.583333), root.t); control-2-y: root.dy(root.ex(0.583333), root.t); x: root.dx(root.ex(0.625000), root.t); y: root.dy(root.ex(0.625000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.666667), root.t); control-1-y: root.dy(root.ex(0.666667), root.t); control-2-x: root.dx(root.ex(0.708333), root.t); control-2-y: root.dy(root.ex(0.708333), root.t); x: root.dx(root.ex(0.750000), root.t); y: root.dy(root.ex(0.750000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.791667), root.t); control-1-y: root.dy(root.ex(0.791667), root.t); control-2-x: root.dx(root.ex(0.833333), root.t); control-2-y: root.dy(root.ex(0.833333), root.t); x: root.dx(root.ex(0.875000), root.t); y: root.dy(root.ex(0.875000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.916667), root.t); control-1-y: root.dy(root.ex(0.916667), root.t); control-2-x: root.dx(root.ex(0.958333), root.t); control-2-y: root.dy(root.ex(0.958333), root.t); x: root.dx(root.ex(1.000000), root.t); y: root.dy(root.ex(1.000000), root.t); }
+    CubicTo { control-1-x: root.dx(root.r - root.radius-value * 0.447716, root.t); control-1-y: root.dy(root.r - root.radius-value * 0.447716, root.t); control-2-x: root.dx(root.r, root.t + root.radius-value * 0.447716); control-2-y: root.dy(root.r, root.t + root.radius-value * 0.447716); x: root.dx(root.r, root.t + root.radius-value); y: root.dy(root.r, root.t + root.radius-value); }
+    CubicTo { control-1-x: root.dx(root.r, root.ey(0.083333)); control-1-y: root.dy(root.r, root.ey(0.083333)); control-2-x: root.dx(root.r, root.ey(0.166667)); control-2-y: root.dy(root.r, root.ey(0.166667)); x: root.dx(root.r, root.ey(0.250000)); y: root.dy(root.r, root.ey(0.250000)); }
+    CubicTo { control-1-x: root.dx(root.r, root.ey(0.333333)); control-1-y: root.dy(root.r, root.ey(0.333333)); control-2-x: root.dx(root.r, root.ey(0.416667)); control-2-y: root.dy(root.r, root.ey(0.416667)); x: root.dx(root.r, root.ey(0.500000)); y: root.dy(root.r, root.ey(0.500000)); }
+    CubicTo { control-1-x: root.dx(root.r, root.ey(0.583333)); control-1-y: root.dy(root.r, root.ey(0.583333)); control-2-x: root.dx(root.r, root.ey(0.666667)); control-2-y: root.dy(root.r, root.ey(0.666667)); x: root.dx(root.r, root.ey(0.750000)); y: root.dy(root.r, root.ey(0.750000)); }
+    CubicTo { control-1-x: root.dx(root.r, root.ey(0.833333)); control-1-y: root.dy(root.r, root.ey(0.833333)); control-2-x: root.dx(root.r, root.ey(0.916667)); control-2-y: root.dy(root.r, root.ey(0.916667)); x: root.dx(root.r, root.ey(1.000000)); y: root.dy(root.r, root.ey(1.000000)); }
+    CubicTo { control-1-x: root.dx(root.r, root.b - root.radius-value * 0.447716); control-1-y: root.dy(root.r, root.b - root.radius-value * 0.447716); control-2-x: root.dx(root.r - root.radius-value * 0.447716, root.b); control-2-y: root.dy(root.r - root.radius-value * 0.447716, root.b); x: root.dx(root.r - root.radius-value, root.b); y: root.dy(root.r - root.radius-value, root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.958333), root.b); control-1-y: root.dy(root.ex(0.958333), root.b); control-2-x: root.dx(root.ex(0.916667), root.b); control-2-y: root.dy(root.ex(0.916667), root.b); x: root.dx(root.ex(0.875000), root.b); y: root.dy(root.ex(0.875000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.833333), root.b); control-1-y: root.dy(root.ex(0.833333), root.b); control-2-x: root.dx(root.ex(0.791667), root.b); control-2-y: root.dy(root.ex(0.791667), root.b); x: root.dx(root.ex(0.750000), root.b); y: root.dy(root.ex(0.750000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.708333), root.b); control-1-y: root.dy(root.ex(0.708333), root.b); control-2-x: root.dx(root.ex(0.666667), root.b); control-2-y: root.dy(root.ex(0.666667), root.b); x: root.dx(root.ex(0.625000), root.b); y: root.dy(root.ex(0.625000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.583333), root.b); control-1-y: root.dy(root.ex(0.583333), root.b); control-2-x: root.dx(root.ex(0.541667), root.b); control-2-y: root.dy(root.ex(0.541667), root.b); x: root.dx(root.ex(0.500000), root.b); y: root.dy(root.ex(0.500000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.458333), root.b); control-1-y: root.dy(root.ex(0.458333), root.b); control-2-x: root.dx(root.ex(0.416667), root.b); control-2-y: root.dy(root.ex(0.416667), root.b); x: root.dx(root.ex(0.375000), root.b); y: root.dy(root.ex(0.375000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.333333), root.b); control-1-y: root.dy(root.ex(0.333333), root.b); control-2-x: root.dx(root.ex(0.291667), root.b); control-2-y: root.dy(root.ex(0.291667), root.b); x: root.dx(root.ex(0.250000), root.b); y: root.dy(root.ex(0.250000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.208333), root.b); control-1-y: root.dy(root.ex(0.208333), root.b); control-2-x: root.dx(root.ex(0.166667), root.b); control-2-y: root.dy(root.ex(0.166667), root.b); x: root.dx(root.ex(0.125000), root.b); y: root.dy(root.ex(0.125000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.083333), root.b); control-1-y: root.dy(root.ex(0.083333), root.b); control-2-x: root.dx(root.ex(0.041667), root.b); control-2-y: root.dy(root.ex(0.041667), root.b); x: root.dx(root.ex(0.000000), root.b); y: root.dy(root.ex(0.000000), root.b); }
+    CubicTo { control-1-x: root.dx(root.l + root.radius-value * 0.447716, root.b); control-1-y: root.dy(root.l + root.radius-value * 0.447716, root.b); control-2-x: root.dx(root.l, root.b - root.radius-value * 0.447716); control-2-y: root.dy(root.l, root.b - root.radius-value * 0.447716); x: root.dx(root.l, root.b - root.radius-value); y: root.dy(root.l, root.b - root.radius-value); }
+    CubicTo { control-1-x: root.dx(root.l, root.ey(0.916667)); control-1-y: root.dy(root.l, root.ey(0.916667)); control-2-x: root.dx(root.l, root.ey(0.833333)); control-2-y: root.dy(root.l, root.ey(0.833333)); x: root.dx(root.l, root.ey(0.750000)); y: root.dy(root.l, root.ey(0.750000)); }
+    CubicTo { control-1-x: root.dx(root.l, root.ey(0.666667)); control-1-y: root.dy(root.l, root.ey(0.666667)); control-2-x: root.dx(root.l, root.ey(0.583333)); control-2-y: root.dy(root.l, root.ey(0.583333)); x: root.dx(root.l, root.ey(0.500000)); y: root.dy(root.l, root.ey(0.500000)); }
+    CubicTo { control-1-x: root.dx(root.l, root.ey(0.416667)); control-1-y: root.dy(root.l, root.ey(0.416667)); control-2-x: root.dx(root.l, root.ey(0.333333)); control-2-y: root.dy(root.l, root.ey(0.333333)); x: root.dx(root.l, root.ey(0.250000)); y: root.dy(root.l, root.ey(0.250000)); }
+    CubicTo { control-1-x: root.dx(root.l, root.ey(0.166667)); control-1-y: root.dy(root.l, root.ey(0.166667)); control-2-x: root.dx(root.l, root.ey(0.083333)); control-2-y: root.dy(root.l, root.ey(0.083333)); x: root.dx(root.l, root.ey(0.000000)); y: root.dy(root.l, root.ey(0.000000)); }
+    CubicTo { control-1-x: root.dx(root.l, root.t + root.radius-value * 0.447716); control-1-y: root.dy(root.l, root.t + root.radius-value * 0.447716); control-2-x: root.dx(root.l + root.radius-value * 0.447716, root.t); control-2-y: root.dy(root.l + root.radius-value * 0.447716, root.t); x: root.dx(root.l + root.radius-value, root.t); y: root.dy(root.l + root.radius-value, root.t); }
+    Close { }
+}
+
+component JellySurface inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> animated: true;
+    in property <bool> hovered;
+    in property <bool> pressed;
+    in property <length> pointer-x: root.width / 2;
+    in property <length> pointer-y: root.height / 2;
+    in property <length> radius: root.height / 2;
+    in property <color> tint: SwagTheme.jelly-surface;
+    in property <color> highlight: SwagTheme.jelly-highlight;
+    in property <length> blur: 0px;
+    in property <float> strength: 1;
+    in property <float> outline-strength: 0.08;
+    private property <float> hover-amount: root.enabled && root.hovered ? 1 : 0;
+    private property <float> pressure: root.enabled && root.pressed ? 1 : 0;
+    private property <float> indentation: max(root.pressure, pulse.running ? sin(min(1, pulse.progress / 0.24) * 180deg) * 0.9 : 0);
+    private property <length> click-x: root.width / 2;
+    private property <length> click-y: root.height / 2;
+    private property <float> wave-variation: 0.5;
+    private property <length> px: root.hovered || root.pressed ? clamp(root.pointer-x, 0px, root.width) : root.width / 2;
+    private property <length> py: root.hovered || root.pressed ? clamp(root.pointer-y, 0px, root.height) : root.height / 2;
+    private property <length> reach: max(root.width, root.height) * 1.2;
+    private property <length> glow-radius: max(root.height * 1.7, root.width * 0.45);
+    private property <length> glow-x: root.px + 16px;
+    private property <length> glow-y: root.py + 16px;
+    private property <length> wave-radius: max(1px, pulse.progress / 0.54 * root.reach);
+    private property <length> dent-radius: min(root.height * 0.85, 36px);
+    private property <float> dent-opacity: clamp(root.indentation * root.strength, 0, 1);
+    private property <float> flash: pulse.running ? (1 - pulse.progress) * (1 - pulse.progress) * (1 - pulse.progress) : 0;
+    private property <length> effect: root.hover-amount * 3 * clamp(root.strength, 0, 2) * 1px;
+    private property <length> top-pull: -root.effect * max(0, 1 - root.py / 26px);
+    private property <length> right-pull: root.effect * max(0, 1 - (root.width - root.px) / 26px);
+    private property <length> bottom-pull: root.effect * max(0, 1 - (root.height - root.py) / 26px);
+    private property <length> left-pull: -root.effect * max(0, 1 - root.px / 26px);
+    animate hover-amount { duration: root.enabled && root.animated ? 140ms : 0ms; }
+    animate pressure { duration: root.enabled && root.animated ? (root.pressed ? 90ms : 120ms) : 0ms; easing: ease-out; }
+    changed pressed => {
+        if root.enabled && root.pressed {
+            root.click-x = root.px;
+            root.click-y = root.py;
+            root.wave-variation = mod(root.wave-variation + 0.618034 + root.px / 1px * 0.017 + root.py / 1px * 0.013, 1);
+            pulse.play();
+        }
+    }
+    pulse := JellyPulse { enabled: root.enabled && root.animated; duration: 760ms; }
+    if root.blur > 0px: Rectangle {
+        width: root.width; height: root.height;
+        border-radius: min(root.radius, self.height / 2);
+        backdrop-blur: root.blur;
+    }
+    JellyContour {
+        surface-width: root.width; surface-height: root.height; radius: root.radius;
+        point-x: root.px; point-y: root.py; pressure: root.indentation;
+        click-x: root.click-x; click-y: root.click-y; strength: clamp(root.strength, 0, 2);
+        wave-active: pulse.running; wave-progress: pulse.progress; wave-variation: root.wave-variation;
+        top-pull: root.top-pull; right-pull: root.right-pull; bottom-pull: root.bottom-pull; left-pull: root.left-pull;
+        fill: root.hover-amount > 0.001 || root.flash > 0.001 ? @radial-gradient(circle root.glow-radius at root.glow-x root.glow-y, root.highlight.with-alpha(0.04 + root.hover-amount * 0.08 + root.flash * 0.3), root.tint) : root.tint;
+        stroke: @radial-gradient(circle root.glow-radius at root.glow-x root.glow-y, root.highlight.with-alpha(max(root.outline-strength, 0.12 + root.hover-amount * 0.55 + root.flash * 0.3)), root.highlight.with-alpha(root.outline-strength));
+        stroke-width: 1px;
+    }
+    if pulse.running: Rectangle {
+        width: root.width; height: root.height; border-radius: root.radius;
+        background: @radial-gradient(circle root.wave-radius at root.click-x root.click-y, transparent 38%, SwagTheme.black.with-alpha((1 - pulse.progress * 0.6) * 0.08) 61%, root.highlight.with-alpha((1 - pulse.progress * 0.6) * 0.1) 78%, transparent 100%);
+    }
+    Rectangle {
+        width: root.width; height: root.height; border-radius: root.radius;
+        opacity: root.dent-opacity;
+        background: @radial-gradient(circle root.dent-radius at root.click-x root.click-y, SwagTheme.black.with-alpha(0.28), SwagTheme.black.with-alpha(0.15) 40%, root.highlight.with-alpha(0.09) 76%, transparent 100%);
+    }
+}
+
+export enum ButtonKind { solid, soft, muted, glass, success, danger, blue, ghost, jelly }
 
 export enum ButtonSize { regular, small }
 
@@ -635,6 +861,10 @@ export component SwagButton inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <ButtonKind> kind: solid;
+    private property <bool> jelly: root.kind == ButtonKind.jelly;
+    in property <color> jelly-color: SwagTheme.jelly-surface;
+    in property <length> jelly-blur: 0px;
+    in property <float> jelly-strength: 1;
     in property <ButtonSize> size: regular;
     in property <bool> enabled: true;
     in property <bool> loading: false;
@@ -645,6 +875,7 @@ export component SwagButton inherits Rectangle {
     in property <bool> focus-effect: true;
     in property <bool> press-effect: true;
     in property <bool> compact: false;
+    in property <bool> flexible: root.jelly;
     in property <bool> stretch: false;
     in property <string> font-family: SwagTheme.font-family;
     in property <length> font-size: root.size == ButtonSize.small ? 14px : SwagTheme.font-size;
@@ -657,7 +888,7 @@ export component SwagButton inherits Rectangle {
     private property <bool> keyboard-focus;
     private property <length> control-height: root.size == ButtonSize.small ? 36px : SwagTheme.control-height;
     in property <length> icon-size: root.compact ? (root.size == ButtonSize.small ? 20px : 22px) : (root.size == ButtonSize.small ? 17px : 19px);
-    in property <length> horizontal-padding: root.kind == ButtonKind.ghost ? (root.size == ButtonSize.small ? 4px : 6px) : root.compact ? 0px : root.size == ButtonSize.small ? 14px : 22px;
+    in property <length> horizontal-padding: root.flexible && !root.compact ? (root.size == ButtonSize.small ? 14px : 22px) : root.kind == ButtonKind.ghost ? (root.size == ButtonSize.small ? 4px : 6px) : root.compact ? 0px : root.size == ButtonSize.small ? 14px : 22px;
     in property <color> foreground: !root.enabled ? SwagTheme.disabled-foreground : root.kind == ButtonKind.solid ? (SwagTheme.light ? SwagTheme.white : SwagTheme.solid-foreground) : root.kind == ButtonKind.blue ? SwagTheme.accent-foreground : SwagTheme.foreground;
     callback clicked;
 
@@ -667,13 +898,13 @@ export component SwagButton inherits Rectangle {
     }
 
     min-width: root.kind == ButtonKind.ghost ? content.min-width : root.compact ? root.control-height : content.min-width;
-    preferred-width: root.kind == ButtonKind.ghost ? content.preferred-width : root.compact ? root.control-height : root.size == ButtonSize.small ? content.preferred-width : max(140px, content.preferred-width);
-    horizontal-stretch: root.stretch ? 1 : root.kind == ButtonKind.ghost || root.size == ButtonSize.small ? 0 : 1;
-    height: root.kind == ButtonKind.ghost ? root.icon-size + 2 * root.horizontal-padding : root.control-height;
+    preferred-width: root.kind == ButtonKind.ghost ? content.preferred-width : root.compact ? root.control-height : root.flexible || root.size == ButtonSize.small ? content.preferred-width : max(140px, content.preferred-width);
+    horizontal-stretch: root.stretch ? 1 : root.flexible || root.kind == ButtonKind.ghost || root.size == ButtonSize.small ? 0 : 1;
+    height: root.kind == ButtonKind.ghost && !root.flexible ? root.icon-size + 2 * root.horizontal-padding : root.control-height;
     border-radius: root.kind == ButtonKind.ghost ? SwagTheme.radius * 0.625 : min(SwagTheme.control-radius, self.height / 2);
     border-width: root.kind == ButtonKind.glass || root.kind == ButtonKind.success || root.kind == ButtonKind.danger || root.kind == ButtonKind.blue ? 1px : 0px;
     border-color: !root.enabled ? SwagTheme.border : root.kind == ButtonKind.success ? @linear-gradient(100deg, SwagTheme.success-border, SwagTheme.success-highlight) : root.kind == ButtonKind.danger ? @linear-gradient(100deg, SwagTheme.danger-border, SwagTheme.danger-highlight) : root.kind == ButtonKind.blue ? @linear-gradient(100deg, SwagTheme.accent, SwagTheme.accent.brighter(0.35)) : (SwagTheme.light ? SwagTheme.border : SwagTheme.glass-border);
-    background: root.kind == ButtonKind.ghost ? (root.enabled && root.hover-effect && touch.has-hover ? SwagTheme.raised : transparent) : !root.enabled ? SwagTheme.disabled-button : root.kind == ButtonKind.solid ? (SwagTheme.light ? SwagTheme.solid-dark : SwagTheme.solid-light) : root.kind == ButtonKind.soft ? SwagTheme.soft : root.kind == ButtonKind.muted ? SwagTheme.muted : root.kind == ButtonKind.success ? SwagTheme.success-button : root.kind == ButtonKind.danger ? SwagTheme.danger-button : root.kind == ButtonKind.blue ? SwagTheme.accent : @linear-gradient(110deg, SwagTheme.white.with-alpha(0.10980392), SwagTheme.white.with-alpha(0.16862745));
+    background: root.jelly ? transparent : root.kind == ButtonKind.ghost ? (root.enabled && root.hover-effect && touch.has-hover ? SwagTheme.raised : transparent) : !root.enabled ? SwagTheme.disabled-button : root.kind == ButtonKind.solid ? (SwagTheme.light ? SwagTheme.solid-dark : SwagTheme.solid-light) : root.kind == ButtonKind.soft ? SwagTheme.soft : root.kind == ButtonKind.muted ? SwagTheme.muted : root.kind == ButtonKind.success ? SwagTheme.success-button : root.kind == ButtonKind.danger ? SwagTheme.danger-button : root.kind == ButtonKind.blue ? SwagTheme.accent : @linear-gradient(110deg, SwagTheme.white.with-alpha(0.10980392), SwagTheme.white.with-alpha(0.16862745));
     forward-focus: focus;
     accessible-role: button;
     accessible-label: root.text;
@@ -683,14 +914,26 @@ export component SwagButton inherits Rectangle {
     animate background, border-color { duration: root.animated ? SwagTheme.motion : 0ms; }
 
     states [
-        content-sized when !root.stretch && (root.compact || root.size == ButtonSize.small || root.kind == ButtonKind.ghost): {
+        content-sized when !root.stretch && (root.flexible || root.compact || root.size == ButtonSize.small || root.kind == ButtonKind.ghost): {
             max-width: root.preferred-width;
         }
     ]
 
+    if root.jelly: JellySurface {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        enabled: root.interactive; animated: root.animated;
+        hovered: root.hover-effect && touch.has-hover;
+        pressed: root.press-effect && root.pressed;
+        pointer-x: root.key-down ? root.width / 2 : touch.mouse-x;
+        pointer-y: root.key-down ? root.height / 2 : touch.mouse-y;
+        radius: root.border-radius; tint: root.jelly-color;
+        blur: root.jelly-blur; strength: root.jelly-strength;
+        opacity: root.enabled ? 1 : 0.45;
+    }
+
     Rectangle {
         border-radius: root.border-radius;
-        background: root.kind == ButtonKind.ghost ? transparent : root.pressed && root.press-effect ? (root.kind == ButtonKind.solid ? SwagTheme.black.with-alpha(0.15686275) : SwagTheme.white.with-alpha(0.14901961)) : touch.has-hover && root.enabled && root.hover-effect ? (root.kind == ButtonKind.solid ? SwagTheme.black.with-alpha(0.08627451) : SwagTheme.hover) : transparent;
+        background: root.jelly || root.kind == ButtonKind.ghost ? transparent : root.pressed && root.press-effect ? (root.kind == ButtonKind.solid ? SwagTheme.black.with-alpha(0.15686275) : SwagTheme.white.with-alpha(0.14901961)) : touch.has-hover && root.enabled && root.hover-effect ? (root.kind == ButtonKind.solid ? SwagTheme.black.with-alpha(0.08627451) : SwagTheme.hover) : transparent;
         animate background { duration: root.animated ? SwagTheme.motion : 0ms; }
     }
 
@@ -1475,7 +1718,10 @@ export component SwagTabs inherits Rectangle {
     in-out property <int> current-index: 0;
     in property <bool> enabled: true;
     in property <bool> animated: true;
-    in property <bool> liquid: false;
+    in property <bool> jelly: false;
+    in property <length> jelly-blur: SwagTheme.jelly-blur;
+    in property <float> jelly-strength: 1;
+    in property <bool> liquid: root.jelly;
     in property <float> scale: 1;
     private property <float> effective-scale: max(0.1, root.scale);
     private property <int> pressed-index: -1;
@@ -1499,12 +1745,12 @@ export component SwagTabs inherits Rectangle {
     private property <int> display-index: root.dragging ? round(root.indicator-index) : root.active-index;
     private property <length> indicator-stretch: root.liquid && !root.tracking ? min(abs(root.indicator-index - root.active-index) * root.tab-width * 0.16, 18px * root.effective-scale) : 0px;
     private property <length> force-x: (root.raw-index - clamp(root.raw-index, 0, max(0, root.tabs.length - 1))) * root.tab-width + (root.pointer-x - root.pointer-start-x) * 0.08;
-    private property <length> pull-x: root.dragging ? root.force-x * 0.45 / (1 + abs(root.force-x) / (32px * root.effective-scale)) : 0px;
-    private property <length> pull-y: root.dragging ? (root.pointer-y - root.pointer-start-y) * 0.45 / (1 + abs(root.pointer-y - root.pointer-start-y) / (32px * root.effective-scale)) : 0px;
+    private property <length> pull-x: root.dragging ? root.force-x * 0.45 / (1 + abs(root.force-x) / (32px * root.effective-scale)) * (root.jelly ? clamp(root.jelly-strength, 0, 2) : 1) : 0px;
+    private property <length> pull-y: root.dragging ? (root.pointer-y - root.pointer-start-y) * 0.45 / (1 + abs(root.pointer-y - root.pointer-start-y) / (32px * root.effective-scale)) * (root.jelly ? clamp(root.jelly-strength, 0, 2) : 1) : 0px;
 
-    animate animated-index { duration: root.animated ? (root.tracking || !root.animated ? 0ms : root.liquid ? 200ms : 240ms) : 0ms; easing: root.liquid ? Easing.ease-out : Easing.ease-in-out; }
-    animate pull-x, pull-y { duration: root.animated ? (root.dragging || !root.animated ? 0ms : 180ms) : 0ms; easing: ease-out; }
-    animate press-amount { duration: root.animated ? 100ms : 0ms; easing: ease-out; }
+    animate animated-index { duration: root.animated ? (root.tracking || !root.animated ? 0ms : root.jelly ? 420ms : root.liquid ? 200ms : 240ms) : 0ms; easing: root.jelly ? cubic-bezier(0.18, 1.5, 0.35, 1) : root.liquid ? Easing.ease-out : Easing.ease-in-out; }
+    animate pull-x, pull-y { duration: root.animated ? (root.dragging ? 0ms : root.jelly ? 520ms : 180ms) : 0ms; easing: root.jelly ? cubic-bezier(0.18, 1.6, 0.35, 1) : Easing.ease-out; }
+    animate press-amount { duration: root.animated ? (root.jelly && root.pressed-index < 0 ? 420ms : 100ms) : 0ms; easing: root.jelly ? cubic-bezier(0.18, 1.5, 0.35, 1) : Easing.ease-out; }
     changed enabled => { if !root.enabled { root.finish-pointer(true); root.pressed-index = -1; } }
     changed tabs => { root.finish-pointer(true); root.pressed-index = -1; }
     changed active-index => { if !root.tracking { root.animated-index = root.active-index; } }
@@ -1540,18 +1786,23 @@ export component SwagTabs inherits Rectangle {
         height: parent.height - 2px * root.press-amount * root.effective-scale + abs(root.pull-y) * 0.1;
         border-radius: self.height / 2;
         background: SwagTheme.light ? SwagTheme.black.with-alpha(0.04705882) : SwagTheme.white.with-alpha(0.09411765);
-        backdrop-blur: 10px * root.effective-scale;
+        backdrop-blur: root.jelly ? 0px : 10px * root.effective-scale;
     }
 
     Rectangle {
         visible: root.tabs.length > 0;
-        x: 6px * root.effective-scale + root.indicator-index * root.tab-width - (root.indicator-index > root.active-index ? root.indicator-stretch : 0px) - 1px * root.press-amount * root.effective-scale;
-        y: (6px - root.press-amount * 1px) * root.effective-scale;
-        width: root.tab-width + root.indicator-stretch + 2px * root.press-amount * root.effective-scale;
-        height: root.height - 12px * root.effective-scale + 2px * root.press-amount * root.effective-scale;
+        x: 6px * root.effective-scale + root.indicator-index * root.tab-width - (root.indicator-index > root.active-index ? root.indicator-stretch : 0px) - (root.jelly ? 5px : 1px) * root.press-amount * root.effective-scale;
+        y: (6px - root.press-amount * (root.jelly ? 9px : 1px)) * root.effective-scale;
+        width: root.tab-width + root.indicator-stretch + (root.jelly ? 10px : 2px) * root.press-amount * root.effective-scale;
+        height: root.height - 12px * root.effective-scale + (root.jelly ? 18px : 2px) * root.press-amount * root.effective-scale;
         border-radius: self.height / 2;
         background: root.liquid ? transparent : root.enabled ? SwagTheme.tabs-indicator : SwagTheme.muted;
         animate background { duration: root.animated ? (root.liquid && root.pressed-index < 0 ? 160ms : 0ms) : 0ms; }
+        if root.jelly && root.press-amount > 0.001 && root.jelly-blur > 0px: Rectangle {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            border-radius: self.height / 2;
+            backdrop-blur: root.jelly-blur * root.effective-scale;
+        }
         if root.liquid: Path {
             private property <float> w: parent.width / (1px * root.effective-scale);
             private property <float> h: parent.height / (1px * root.effective-scale);
@@ -1571,8 +1822,8 @@ export component SwagTabs inherits Rectangle {
             viewbox-y: -20;
             viewbox-width: self.w + 40;
             viewbox-height: self.h + 40;
-            fill: root.pressed-index >= 0 && root.enabled ? SwagTheme.white.with-alpha(0.34509804) : @linear-gradient(140deg, SwagTheme.white.with-alpha(0.21176471), SwagTheme.white.with-alpha(0.14117647));
-            stroke: SwagTheme.white.with-alpha(0.1254902);
+            fill: root.pressed-index >= 0 && root.enabled ? SwagTheme.white.with-alpha(root.jelly ? 0.1 : 0.34509804) : @linear-gradient(140deg, SwagTheme.white.with-alpha(0.21176471), SwagTheme.white.with-alpha(0.14117647));
+            stroke: SwagTheme.white.with-alpha(root.jelly && root.pressed-index >= 0 ? 0.32 : 0.1254902);
             stroke-width: 1px * root.effective-scale;
             animate fill { duration: root.animated ? (root.pressed-index >= 0 ? 0ms : 160ms) : 0ms; }
             MoveTo { x: parent.r; y: parent.top; }
@@ -1726,6 +1977,11 @@ export component liquid-tabs inherits SwagTabs {
     liquid: true;
 }
 
+export component jelly-tabs inherits liquid-tabs {
+    api-name: "jelly-tabs";
+    jelly: true;
+}
+
 component SwagChoice inherits Rectangle {
     in property <string> name;
     in property <SwagFieldKind> form-kind: root.radio ? SwagFieldKind.radio : SwagFieldKind.checkbox;
@@ -1738,6 +1994,10 @@ component SwagChoice inherits Rectangle {
     in-out property <bool> checked: false;
     in property <bool> enabled: true;
     in property <bool> radio: false;
+    in property <bool> jelly: false;
+    in property <color> jelly-color: SwagTheme.jelly-surface;
+    in property <length> jelly-blur: 0px;
+    in property <float> jelly-strength: 1;
     in property <color> tint: SwagTheme.accent;
     in property <bool> tab-stop: true;
     out property <bool> has-focus: focus.has-focus;
@@ -1781,15 +2041,28 @@ component SwagChoice inherits Rectangle {
         spacing: 10px;
         alignment: start;
 
-        Rectangle {
+        box := Rectangle {
             width: 22px;
             height: 22px;
             y: 5px;
             border-radius: root.radio ? 11px : 7px;
-            border-width: 1px;
+            border-width: root.jelly ? 0px : 1px;
             border-color: !root.enabled ? SwagTheme.border : root.has-focus && root.keyboard-focus ? SwagTheme.focus : root.checked ? SwagTheme.selected-border : touch.has-hover ? SwagTheme.input-focus-border : SwagTheme.unchecked-border;
-            background: !root.enabled ? (root.checked ? SwagTheme.disabled-checked : SwagTheme.surface) : root.checked ? (touch.pressed ? root.tint.darker(0.15) : touch.has-hover ? root.tint.brighter(0.12) : root.tint) : touch.pressed ? SwagTheme.raised : SwagTheme.surface;
+            background: root.jelly ? transparent : !root.enabled ? (root.checked ? SwagTheme.disabled-checked : SwagTheme.surface) : root.checked ? (touch.pressed ? root.tint.darker(0.15) : touch.has-hover ? root.tint.brighter(0.12) : root.tint) : touch.pressed ? SwagTheme.raised : SwagTheme.surface;
             animate background, border-color { duration: root.animated ? SwagTheme.motion : 0ms; }
+
+            if root.jelly: JellySurface {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                enabled: root.enabled; animated: root.animated;
+                hovered: touch.has-hover; pressed: touch.pressed || root.key-down;
+                pointer-x: root.key-down ? self.width / 2 : touch.mouse-x - box.x;
+                pointer-y: root.key-down ? self.height / 2 : touch.mouse-y - box.y;
+                radius: box.border-radius;
+                tint: root.checked ? root.tint.with-alpha(0.3) : root.jelly-color;
+                blur: root.jelly-blur; strength: root.jelly-strength * 0.6;
+                outline-strength: root.has-focus && root.keyboard-focus ? 0.6 : root.checked ? 0.3 : 0.12;
+                opacity: root.enabled ? 1 : 0.45;
+            }
 
             if root.checked && !root.radio: Path {
                 x: 3px;
@@ -1871,7 +2144,11 @@ component SwitcherBase inherits Rectangle {
     in property <string> api-name: "switcher";
     in property <bool> api-help: true;
 
-    in property <SwitcherStyle> style: swag;
+    in property <bool> jelly: false;
+    in property <length> jelly-blur: SwagTheme.jelly-blur;
+    in property <float> jelly-strength: 1;
+    in property <duration> jelly-hold-delay: 120ms;
+    in property <SwitcherStyle> style: root.jelly ? SwitcherStyle.liquid : SwitcherStyle.swag;
     in property <float> scale: 1;
     private property <float> effective-scale: max(0.1, root.scale);
     in property <string> text;
@@ -1882,8 +2159,13 @@ component SwitcherBase inherits Rectangle {
     private property <bool> keyboard-focus: false;
     private property <length> track-width: (root.style == SwitcherStyle.liquid ? 68px : root.style == SwitcherStyle.swag ? 64px : root.style == SwitcherStyle.android ? 60px : root.style == SwitcherStyle.mi ? 56px : 52px) * root.effective-scale;
     private property <length> track-height: (root.style == SwitcherStyle.swag || root.style == SwitcherStyle.liquid ? 36px : root.style == SwitcherStyle.android ? 34px : root.style == SwitcherStyle.mi ? 28px : 32px) * root.effective-scale;
-    private property <length> thumb-size: (root.style == SwitcherStyle.ios ? 28px : root.style == SwitcherStyle.mi ? 22px : 24px) * root.effective-scale;
+    private property <length> thumb-size: (root.style == SwitcherStyle.ios ? 28px : root.style == SwitcherStyle.mi ? 22px : 24px) * root.effective-scale * (root.jelly ? 1 + root.body-activity * 0.65 : 1);
     private property <bool> gesture-active: false;
+    private property <bool> jelly-held: false;
+    private property <length> release-x;
+    private property <length> release-y;
+    private property <float> recoil-amount: recoil.running ? cos(recoil.progress * 900deg) * (1 - recoil.progress) * (1 - recoil.progress) : 0;
+    private property <length> hop-lift: hop.running ? sin(hop.progress * 180deg) * 9px * root.effective-scale : 0px;
     private property <bool> drag-moved: false;
     private property <float> drag-origin: 0;
     private property <length> drag-x: touch.mouse-x - touch.pressed-x;
@@ -1892,8 +2174,8 @@ component SwitcherBase inherits Rectangle {
     out property <bool> dragging: root.style == SwitcherStyle.liquid && root.enabled && root.gesture-active && root.drag-moved;
     private property <float> position: root.dragging ? clamp(root.drag-position, 0, 1) : root.checked ? 1 : 0;
     private property <length> force-x: root.drag-x - (clamp(root.drag-position, 0, 1) - root.drag-origin) * (root.track-width - root.track-height) + root.drag-x * 0.12;
-    private property <length> pull-x: root.dragging ? root.force-x * 0.5 / (1 + abs(root.force-x) / (40px * root.effective-scale)) : 0px;
-    private property <length> pull-y: root.dragging ? root.drag-y * 0.5 / (1 + abs(root.drag-y) / (40px * root.effective-scale)) : 0px;
+    private property <length> pull-x: root.dragging ? root.force-x * 0.5 / (1 + abs(root.force-x) / (40px * root.effective-scale)) * (root.jelly ? clamp(root.jelly-strength, 0, 2) : 1) : root.jelly ? root.release-x * (root.recoil-amount >= 0 ? root.recoil-amount : root.recoil-amount * 0.9) : 0px;
+    private property <length> pull-y: root.dragging ? root.drag-y * 0.5 / (1 + abs(root.drag-y) / (40px * root.effective-scale)) * (root.jelly ? clamp(root.jelly-strength, 0, 2) : 1) : root.jelly ? root.release-y * (root.recoil-amount >= 0 ? root.recoil-amount : root.recoil-amount * 0.9) : 0px;
     private property <length> liquid-drift-x: root.pull-x * 0.04;
     private property <length> liquid-drift-y: root.pull-y * 0.04;
     private property <float> normalized-pull-x: root.pull-x / (1px * root.effective-scale);
@@ -1902,16 +2184,25 @@ component SwitcherBase inherits Rectangle {
     private property <float> pull-direction-x: root.pull-distance > 0.001 ? root.normalized-pull-x / root.pull-distance : 1;
     private property <float> pull-direction-y: root.pull-distance > 0.001 ? root.normalized-pull-y / root.pull-distance : 0;
     private property <bool> visual-checked: root.dragging ? root.position >= 0.5 : root.checked;
-    private property <bool> liquid-pressed: root.style == SwitcherStyle.liquid && root.enabled && (root.gesture-active || root.key-down);
+    private property <bool> liquid-pressed: root.style == SwitcherStyle.liquid && root.enabled && (root.gesture-active || root.key-down) && (!root.jelly || root.jelly-held || root.drag-moved);
     private property <float> body-activity: root.liquid-pressed ? 1 : 0;
     callback toggled(bool);
 
-    animate position { duration: root.animated ? (root.dragging ? 0ms : 160ms) : 0ms; easing: ease-out; }
-    animate pull-x, pull-y { duration: root.animated ? (root.dragging ? 0ms : 240ms) : 0ms; easing: ease-out; }
-    animate body-activity { duration: root.animated ? (root.liquid-pressed ? 80ms : 180ms) : 0ms; easing: ease-out; }
+    animate position { duration: root.animated ? (root.dragging ? 0ms : root.jelly ? 220ms : 160ms) : 0ms; easing: root.jelly ? Easing.ease-in-out : Easing.ease-out; }
+    animate pull-x, pull-y { duration: root.animated && !root.jelly ? (root.dragging ? 0ms : 240ms) : 0ms; easing: ease-out; }
+    animate body-activity { duration: root.animated ? (root.liquid-pressed ? (root.jelly ? 200ms : 80ms) : root.jelly ? 700ms : 180ms) : 0ms; easing: root.jelly && !root.liquid-pressed ? cubic-bezier(0.16, 2.05, 0.3, 1) : Easing.ease-out; }
+
+    hop := JellyPulse { enabled: root.jelly && root.enabled && root.animated; duration: 220ms; }
+    recoil := JellyPulse { enabled: root.jelly && root.enabled && root.animated; duration: 720ms; }
+    hold := Timer {
+        interval: root.jelly-hold-delay; running: false;
+        triggered => { if root.jelly && root.enabled && (root.gesture-active || root.key-down) { root.jelly-held = true; } }
+    }
 
     changed enabled => {
         if !root.enabled {
+            hold.stop();
+            root.jelly-held = false;
             root.gesture-active = false;
             root.drag-moved = false;
             root.key-down = false;
@@ -1920,6 +2211,7 @@ component SwitcherBase inherits Rectangle {
 
     public function activate() {
         if !root.enabled { return; }
+        if root.jelly && !root.jelly-held && !root.drag-moved { hop.play(); }
         root.checked = !root.checked;
         root.toggled(root.checked);
     }
@@ -2044,13 +2336,19 @@ component SwitcherBase inherits Rectangle {
                 width: root.thumb-size;
                 height: root.thumb-size;
                 x: (parent.height - self.height) / 2 + root.position * (parent.width - parent.height) + root.liquid-drift-x + root.pull-x * 0.28;
-                y: (parent.height - self.height) / 2 + root.liquid-drift-y + root.pull-y * 0.27;
+                y: (parent.height - self.height) / 2 + root.liquid-drift-y + root.pull-y * 0.27 - root.hop-lift;
                 border-radius: self.height / 2;
                 background: root.style == SwitcherStyle.liquid ? transparent : root.style == SwitcherStyle.android ? (root.checked ? SwagTheme.android-thumb-on : SwagTheme.android-thumb-off) : root.style == SwitcherStyle.swag ? @linear-gradient(180deg, SwagTheme.white, SwagTheme.swag-thumb-end) : SwagTheme.white;
                 animate background { duration: root.animated ? 160ms : 0ms; }
 
+                if root.jelly && root.body-activity > 0.001 && root.jelly-blur > 0px: Rectangle {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    border-radius: self.height / 2;
+                    backdrop-blur: root.jelly-blur * root.effective-scale;
+                }
+
                 if root.style == SwitcherStyle.liquid: Path {
-                    private property <float> press-scale: root.effective-scale * (1 + root.body-activity * 0.08);
+                    private property <float> press-scale: root.effective-scale * (1 + root.body-activity * (root.jelly ? 0.65 : 0.08));
                     x: parent.width / 2 - 42px * self.press-scale;
                     y: parent.height / 2 - 42px * self.press-scale;
                     width: 84px * self.press-scale;
@@ -2059,7 +2357,9 @@ component SwitcherBase inherits Rectangle {
                     viewbox-y: -30;
                     viewbox-width: 84;
                     viewbox-height: 84;
-                    fill: root.liquid-pressed ? @linear-gradient(140deg, SwagTheme.white.with-alpha(1), SwagTheme.white.with-alpha(0.94117647)) : root.visual-checked ? @linear-gradient(140deg, SwagTheme.white.with-alpha(0.87843137), SwagTheme.white.with-alpha(0.62745098)) : @linear-gradient(140deg, SwagTheme.white.with-alpha(0.59607843), SwagTheme.white.with-alpha(0.37647059));
+                    fill: root.liquid-pressed ? (root.jelly ? SwagTheme.white.with-alpha(0.1) : @linear-gradient(140deg, SwagTheme.white.with-alpha(1), SwagTheme.white.with-alpha(0.94117647))) : root.visual-checked ? @linear-gradient(140deg, SwagTheme.white.with-alpha(0.87843137), SwagTheme.white.with-alpha(0.62745098)) : @linear-gradient(140deg, SwagTheme.white.with-alpha(0.59607843), SwagTheme.white.with-alpha(0.37647059));
+                    stroke: root.jelly && root.liquid-pressed ? SwagTheme.white.with-alpha(0.32) : transparent;
+                    stroke-width: root.jelly && root.liquid-pressed ? 1px * root.effective-scale : 0px;
                     animate fill { duration: root.animated ? (root.liquid-pressed ? 0ms : 160ms) : 0ms; }
 
                     MoveTo {
@@ -2121,6 +2421,13 @@ component SwitcherBase inherits Rectangle {
                 root.keyboard-focus = false;
                 focus.focus();
                 if root.style == SwitcherStyle.liquid {
+                    if root.jelly {
+                        hop.stop();
+                        recoil.stop();
+                        root.jelly-held = false;
+                        hold.start();
+                        hold.restart();
+                    }
                     root.drag-origin = root.position;
                     root.drag-moved = false;
                     root.gesture-active = true;
@@ -2129,6 +2436,12 @@ component SwitcherBase inherits Rectangle {
                 }
             }
             if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.gesture-active {
+                hold.stop();
+                if root.jelly && root.drag-moved {
+                    root.release-x = root.pull-x;
+                    root.release-y = root.pull-y;
+                    recoil.play();
+                }
                 if root.drag-moved {
                     if root.checked != (root.drag-position >= 0.5) {
                         root.checked = root.drag-position >= 0.5;
@@ -2139,10 +2452,18 @@ component SwitcherBase inherits Rectangle {
                 }
                 root.gesture-active = false;
                 root.drag-moved = false;
+                root.jelly-held = false;
             }
             if event.kind == PointerEventKind.cancel {
+                hold.stop();
+                if root.jelly && root.drag-moved {
+                    root.release-x = root.pull-x;
+                    root.release-y = root.pull-y;
+                    recoil.play();
+                }
                 root.gesture-active = false;
                 root.drag-moved = false;
+                root.jelly-held = false;
             }
         }
         moved => {
@@ -2156,11 +2477,14 @@ component SwitcherBase inherits Rectangle {
         enabled: root.enabled;
         focus-on-click: false;
         focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
-        focus-lost => { root.key-down = false; root.keyboard-focus = false; }
+        focus-lost => { hold.stop(); root.jelly-held = false; root.key-down = false; root.keyboard-focus = false; }
         key-pressed(event) => {
             if event.text == Key.Space || event.text == Key.Return {
                 root.keyboard-focus = true;
-                if !root.key-down { root.activate(); }
+                if !root.key-down {
+                    if root.jelly { root.jelly-held = false; hold.start(); hold.restart(); }
+                    root.activate();
+                }
                 root.key-down = true;
                 return accept;
             }
@@ -2168,6 +2492,8 @@ component SwitcherBase inherits Rectangle {
         }
         key-released(event) => {
             if event.text == Key.Space || event.text == Key.Return {
+                hold.stop();
+                root.jelly-held = false;
                 root.key-down = false;
                 return accept;
             }
@@ -2205,6 +2531,10 @@ export component SwagRadioButton inherits SwagChoice {
 
     radio: true;
     accessible-role: radio-button;
+}
+export component jelly-switcher inherits liquid-switcher {
+    api-name: "jelly-switcher";
+    jelly: true;
 }
 
 export component SwagRadioGroup inherits VerticalLayout {
@@ -2547,6 +2877,10 @@ export component SwagInput inherits VerticalLayout {
     in property <SwagFieldKind> form-kind: root.type == InputType.password ? SwagFieldKind.password : root.multiline ? SwagFieldKind.textarea : SwagFieldKind.text;
     in property <string> form-value: root.text;
     in property <bool> animated: true;
+    in property <bool> jelly: false;
+    in property <color> jelly-color: SwagTheme.jelly-surface;
+    in property <length> jelly-blur: 0px;
+    in property <float> jelly-strength: 1;
     in property <string> api-name: "SwagInput";
     in property <bool> api-help: true;
 
@@ -2623,143 +2957,162 @@ export component SwagInput inherits VerticalLayout {
     field := Rectangle {
         height: root.field-height;
         border-radius: root.rounded ? min(self.height / 2, self.width / 2) : SwagTheme.radius;
-        background: root.background;
-        border-width: 1px;
+        background: root.jelly ? transparent : root.background;
+        border-width: root.jelly ? 0px : 1px;
         private property <color> outline-color: root.border-color;
         border-color: root.rounded ? self.outline-color.with-alpha(root.error != "" || (root.has-focus && root.focus-effect) || (touch.has-hover && root.hover-effect) ? 0.5 : 0.1) : self.outline-color;
         animate background, border-color { duration: root.animated ? SwagTheme.motion : 0ms; }
 
-        touch := TouchArea {
-            enabled: root.enabled;
-            mouse-cursor: MouseCursor.text;
-            clicked => { input.focus(); }
+        if root.jelly: JellySurface {
+            x: 0px; y: 0px; width: field.width; height: field.height;
+            enabled: root.enabled; animated: root.animated;
+            hovered: root.hover-effect && jelly-input-events.has-hover;
+            pressed: jelly-input-events.pressed;
+            pointer-x: jelly-input-events.pointer.x;
+            pointer-y: jelly-input-events.pointer.y;
+            radius: field.border-radius; tint: root.jelly-color;
+            highlight: root.error != "" ? SwagTheme.danger : SwagTheme.jelly-highlight;
+            outline-strength: root.error != "" ? 0.7 : root.has-focus && root.focus-effect ? 0.32 : 0.08;
+            blur: root.jelly-blur; strength: root.jelly-strength;
+            opacity: root.enabled ? 1 : 0.45;
+        }
 
-            HorizontalLayout {
-                padding-left: root.horizontal-padding;
-                padding-right: root.horizontal-padding;
-                padding-top: root.multiline ? 14px : 0px;
-                padding-bottom: root.multiline ? 14px : 0px;
-                spacing: 10px;
+        jelly-input-events := SwagEvents {
+            x: 0px; y: 0px; width: field.width; height: field.height;
+            enabled: root.jelly && root.enabled;
+            pointer-enabled: true; move-enabled: true; tracking-enabled: true;
+            touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: MouseCursor.text;
+                clicked => { input.focus(); }
 
-                if root.icon.width > 0: Rectangle {
-                    width: 19px;
-                    Image {
-                        source: root.icon;
-                        y: (parent.height - self.height) / 2;
+                HorizontalLayout {
+                    padding-left: root.horizontal-padding;
+                    padding-right: root.horizontal-padding;
+                    padding-top: root.multiline ? 14px : 0px;
+                    padding-bottom: root.multiline ? 14px : 0px;
+                    spacing: 10px;
+
+                    if root.icon.width > 0: Rectangle {
                         width: 19px;
-                        height: 19px;
-                        colorize: SwagTheme.secondary;
-                        accessible-role: none;
-                    }
-                }
-
-                Rectangle {
-                    min-width: 0px;
-                    horizontal-stretch: 1;
-                    clip: true;
-
-                    Text {
-                        x: 0px;
-                        width: 100%;
-                        height: 100%;
-                        visible: input.text == "" && input.preedit-text == "";
-                        text: root.placeholder;
-                        color: SwagTheme.placeholder;
-                        font-family: SwagTheme.font-family;
-                        font-size: SwagTheme.font-size;
-                        horizontal-alignment: root.text-alignment;
-                        vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
-                        wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
-                        accessible-role: none;
+                        Image {
+                            source: root.icon;
+                            y: (parent.height - self.height) / 2;
+                            width: 19px;
+                            height: 19px;
+                            colorize: SwagTheme.secondary;
+                            accessible-role: none;
+                        }
                     }
 
-                    input-scroll := ScrollView {
-                        width: 100%;
-                        height: 100%;
-                        enabled: root.enabled;
-                        horizontal-scrollbar-policy: always-off;
-                        vertical-scrollbar-policy: root.multiline ? ScrollBarPolicy.as-needed : ScrollBarPolicy.always-off;
-                        content-width: self.visible-width;
-                        content-height: root.multiline ? max(self.visible-height, input.preferred-height) : self.visible-height;
+                    Rectangle {
+                        min-width: 0px;
+                        horizontal-stretch: 1;
+                        clip: true;
 
-                        input := TextInput {
+                        Text {
                             x: 0px;
-                            width: input-scroll.visible-width;
-                            height: root.multiline ? max(input-scroll.visible-height, self.preferred-height) : input-scroll.visible-height;
-                            enabled: root.enabled;
-                            read-only: root.read-only;
-                            input-type: root.type == InputType.password && root.with-eye-hide && root.password-visible ? InputType.text : root.type;
-                            single-line: !root.multiline;
-                            wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
-                            color: root.foreground;
+                            width: 100%;
+                            height: 100%;
+                            visible: input.text == "" && input.preedit-text == "";
+                            text: root.placeholder;
+                            color: SwagTheme.placeholder;
                             font-family: SwagTheme.font-family;
                             font-size: SwagTheme.font-size;
                             horizontal-alignment: root.text-alignment;
                             vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
-                            page-height: input-scroll.visible-height;
-                            selection-background-color: SwagTheme.selection;
-                            selection-foreground-color: SwagTheme.selection-foreground;
-                            accessible-label: root.label;
-                            accessible-id: root.input-id;
-                            accessible-placeholder-text: root.placeholder;
-                            accessible-description: root.error;
-                            cursor-position-changed(position) => {
-                                if root.multiline {
-                                    let maximum-scroll = max(0px, input-scroll.content-height - input-scroll.visible-height);
-                                    let cursor-bottom = position.y + SwagTheme.font-size * 1.5;
-                                    if position.y + input-scroll.content-y < 0px {
-                                        input-scroll.content-y = -min(maximum-scroll, position.y);
-                                    } else if cursor-bottom + input-scroll.content-y > input-scroll.visible-height {
-                                        input-scroll.content-y = -min(maximum-scroll, cursor-bottom - input-scroll.visible-height);
+                            wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
+                            accessible-role: none;
+                        }
+
+                        input-scroll := ScrollView {
+                            width: 100%;
+                            height: 100%;
+                            enabled: root.enabled;
+                            horizontal-scrollbar-policy: always-off;
+                            vertical-scrollbar-policy: root.multiline ? ScrollBarPolicy.as-needed : ScrollBarPolicy.always-off;
+                            content-width: self.visible-width;
+                            content-height: root.multiline ? max(self.visible-height, input.preferred-height) : self.visible-height;
+
+                            input := TextInput {
+                                x: 0px;
+                                width: input-scroll.visible-width;
+                                height: root.multiline ? max(input-scroll.visible-height, self.preferred-height) : input-scroll.visible-height;
+                                enabled: root.enabled;
+                                read-only: root.read-only;
+                                input-type: root.type == InputType.password && root.with-eye-hide && root.password-visible ? InputType.text : root.type;
+                                single-line: !root.multiline;
+                                wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
+                                color: root.foreground;
+                                font-family: SwagTheme.font-family;
+                                font-size: SwagTheme.font-size;
+                                horizontal-alignment: root.text-alignment;
+                                vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
+                                page-height: input-scroll.visible-height;
+                                selection-background-color: SwagTheme.selection;
+                                selection-foreground-color: SwagTheme.selection-foreground;
+                                accessible-label: root.label;
+                                accessible-id: root.input-id;
+                                accessible-placeholder-text: root.placeholder;
+                                accessible-description: root.error;
+                                cursor-position-changed(position) => {
+                                    if root.multiline {
+                                        let maximum-scroll = max(0px, input-scroll.content-height - input-scroll.visible-height);
+                                        let cursor-bottom = position.y + SwagTheme.font-size * 1.5;
+                                        if position.y + input-scroll.content-y < 0px {
+                                            input-scroll.content-y = -min(maximum-scroll, position.y);
+                                        } else if cursor-bottom + input-scroll.content-y > input-scroll.visible-height {
+                                            input-scroll.content-y = -min(maximum-scroll, cursor-bottom - input-scroll.visible-height);
+                                        }
                                     }
                                 }
-                            }
-                            key-pressed(event) => {
-                                if root.key-pressed(event) == EventResult.accept { return accept; }
-                                if !root.read-only && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && !event.modifiers.meta && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М") {
-                                    self.paste();
-                                    return accept;
-                                }
-                                if event.text == Key.Escape && root.suggestions-open {
-                                    root.suggestions-open = false;
-                                    return accept;
-                                }
-                                if root.show-suggestions {
-                                    if event.text == Key.DownArrow || event.text == Key.UpArrow {
-                                        root.suggestion-index = root.suggestion-index < 0 ? (event.text == Key.DownArrow ? 0 : root.suggestions.length - 1) : Math.mod(root.suggestion-index + (event.text == Key.DownArrow ? 1 : root.suggestions.length - 1), root.suggestions.length);
+                                key-pressed(event) => {
+                                    if root.key-pressed(event) == EventResult.accept { return accept; }
+                                    if !root.read-only && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && !event.modifiers.meta && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М") {
+                                        self.paste();
                                         return accept;
                                     }
-                                    if event.text == Key.Return && root.suggestion-index >= 0 {
-                                        root.select-suggestion(root.suggestion-index);
+                                    if event.text == Key.Escape && root.suggestions-open {
+                                        root.suggestions-open = false;
                                         return accept;
                                     }
+                                    if root.show-suggestions {
+                                        if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                                            root.suggestion-index = root.suggestion-index < 0 ? (event.text == Key.DownArrow ? 0 : root.suggestions.length - 1) : Math.mod(root.suggestion-index + (event.text == Key.DownArrow ? 1 : root.suggestions.length - 1), root.suggestions.length);
+                                            return accept;
+                                        }
+                                        if event.text == Key.Return && root.suggestion-index >= 0 {
+                                            root.select-suggestion(root.suggestion-index);
+                                            return accept;
+                                        }
+                                    }
+                                    return reject;
                                 }
-                                return reject;
+                                edited => {
+                                    root.suggestion-index = -1;
+                                    root.suggestions-open = !root.multiline;
+                                    root.edited(self.text);
+                                }
+                                accepted => { root.accepted(self.text); }
                             }
-                            edited => {
-                                root.suggestion-index = -1;
-                                root.suggestions-open = !root.multiline;
-                                root.edited(self.text);
-                            }
-                            accepted => { root.accepted(self.text); }
                         }
                     }
-                }
 
-                if root.type == InputType.password && root.with-eye-hide && !root.multiline: Rectangle {
-                    width: password-toggle.preferred-width;
-                    horizontal-stretch: 0;
-                    password-toggle := SwagButton { api-help: false;
-                        y: (parent.height - self.height) / 2;
-                        text: root.password-visible ? "Hide password" : "Show password";
-                        icon: root.password-visible ? MynaIcons.eye-off : MynaIcons.eye;
-                        compact: true;
-                        size: small;
-                        kind: ghost;
-                        enabled: root.enabled;
-                        clicked => {
-                            root.password-visible = !root.password-visible;
-                            input.focus();
+                    if root.type == InputType.password && root.with-eye-hide && !root.multiline: Rectangle {
+                        width: password-toggle.preferred-width;
+                        horizontal-stretch: 0;
+                        password-toggle := SwagButton { api-help: false;
+                            y: (parent.height - self.height) / 2;
+                            text: root.password-visible ? "Hide password" : "Show password";
+                            icon: root.password-visible ? MynaIcons.eye-off : MynaIcons.eye;
+                            compact: true;
+                            size: small;
+                            kind: ghost;
+                            enabled: root.enabled;
+                            clicked => {
+                                root.password-visible = !root.password-visible;
+                                input.focus();
+                            }
                         }
                     }
                 }

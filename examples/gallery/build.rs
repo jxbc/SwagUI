@@ -76,7 +76,7 @@ fn generate_component_help(output: &std::path::Path) {
                         if !name.starts_with("api-") {
                             let choices = match kind {
                                 "ButtonKind" => {
-                                    " (solid, soft, muted, glass, success, danger, blue, ghost)"
+                                    " (solid, soft, muted, glass, success, danger, blue, ghost, jelly)"
                                 }
                                 "ButtonSize" => " (regular, small)",
                                 "CodeInputMode" => " (number, text, key)",
@@ -167,6 +167,16 @@ fn generate_component_help(output: &std::path::Path) {
             ancestor = components.get(&api.base);
         }
         let priority: &[&str] = match name.as_str() {
+            "SwagButton" => &[
+                "text",
+                "icon",
+                "kind",
+                "size",
+                "flexible",
+                "enabled",
+                "loading",
+                "horizontal-padding",
+            ],
             "SwagText" => &[
                 "text",
                 "kind",
@@ -195,16 +205,26 @@ fn generate_component_help(output: &std::path::Path) {
                 "enabled",
                 "read-only",
             ],
-            "SwagTabs" | "liquid-tabs" => &[
+            "SwagTabs" | "liquid-tabs" | "jelly-tabs" => &[
                 "tabs",
                 "current-index",
                 "animated",
                 "liquid",
                 "scale",
                 "enabled",
+                "jelly",
+                "jelly-blur",
             ],
             "mi-switcher" | "android-switcher" | "ios-switcher" | "switcher"
-            | "liquid-switcher" => &["checked", "text", "scale", "enabled"],
+            | "liquid-switcher" | "jelly-switcher" => &[
+                "checked",
+                "text",
+                "scale",
+                "enabled",
+                "jelly",
+                "jelly-blur",
+                "jelly-strength",
+            ],
             "SwagSelect" => &[
                 "options",
                 "current-index",

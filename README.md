@@ -41,7 +41,7 @@ export component ProjectForm inherits VerticalLayout {
 
 | Components | Features |
 | --- | --- |
-| [Buttons](#buttons) | Eight styles, regular and small sizes, custom corner radius, icon buttons |
+| [Buttons](#buttons) | Nine styles, regular and small sizes, flexible widths, custom corner radius, icon buttons |
 | [Tabs](#tabs) | Standard, motion, and frosted Liquid tabs |
 | [Navigation bar](#navigation-bar) | Floating island with icons, optional labels, and dynamic items |
 | [Collapse](#collapse) | Expandable content with animated height |
@@ -60,7 +60,9 @@ export component ProjectForm inherits VerticalLayout {
 | [Data views](#lists) | Virtualized lists, sortable tables, TreeView |
 | [Date and time](#date-and-time) | Calendar and time pickers |
 | [Theme](#theme-configuration) | Runtime colors, accent, light/dark mode, typography, radii |
+| [Rendering](#rendering) | Viewport loading, offscreen unloading and configurable preload distance |
 | [Animations and events](#independent-animations-and-events) | Optional observers, custom motion, pointer tracking, selection and viewport events |
+| [Jelly](#jelly) | Cursor glow, elastic surfaces, click waves and spring release |
 | [Layouts](#aligned-layouts) | Centered action rows, shared grid tracks and centered cells |
 | [Form data](#form-data) | Named control values collected in one snapshot |
 | [MynaUI icons](#mynaui-icons) | 2622 icons with a searchable gallery |
@@ -113,6 +115,8 @@ export component ProjectForm inherits VerticalLayout {
 - [TreeView](#treeview)
 - [Date and time](#date-and-time)
 - [Theme configuration](#theme-configuration)
+- [Jelly](#jelly)
+- [Rendering](#rendering)
 - [Independent animations and events](#independent-animations-and-events)
 - [Aligned layouts](#aligned-layouts)
 - [Form data](#form-data)
@@ -268,6 +272,7 @@ Import components and icons from `@swagui`. Group SwagUI imports in one statemen
 | `tooltip` | `string` | `""` | Hover tooltip |
 | `freeze-show-on-move` | `bool` | `SwagTheme.freeze-show-on-move` | Hide the tooltip while the pointer moves |
 | `compact` | `bool` | `false` | Show only the icon |
+| `flexible` | `bool` | `false`, `true` for Jelly | Content width with horizontal padding and the regular control height |
 | `stretch` | `bool` | `false` | Allow any size or style to fill its layout column |
 | `font-family` | `string` | `"Onest"` | Label font |
 | `font-size` | `length` | `15px`, small `14px` | Label size |
@@ -293,6 +298,7 @@ Use `focus-from-keyboard()` to focus the button with a visible keyboard focus ri
 | `danger` | Red fill with a gradient border |
 | `blue` | Blue `#2563eb` fill with a gradient border |
 | `ghost` | Transparent background with a smooth hover fill |
+| `jelly` | Translucent gray surface with cursor glow and elastic feedback |
 
 ```slint
 import { SwagButton, MynaIcons } from "@swagui";
@@ -330,6 +336,13 @@ export component ButtonExamples inherits HorizontalLayout {
 
 The default height is 48 px. Use `size: small;` for 36 px buttons with 14 px horizontal padding and content-based width. Icon-only small buttons are 36 × 36 px. Icons are 19 px alongside text and 22 px in `compact` mode, or 17 px and 20 px with `small`. `ghost` uses 6 px padding, or 4 px with `small`. Set `text` on icon-only buttons to provide an accessible name.
 
+Set `flexible: true;` for content-based width without the regular 140 px preferred minimum or layout stretching. Text buttons keep the regular 48 px height and 22 px side padding, including `ghost`. Small flexible buttons use 36 px height and 14 px padding. Override `horizontal-padding` as needed; `stretch: true` takes precedence over the content width.
+
+```slint
+SwagButton { text: "Save"; flexible: true; }
+SwagButton { text: "Save changes"; icon: MynaIcons.check; flexible: true; horizontal-padding: 24px; }
+```
+
 Use `border-radius: 12px;` for less rounded buttons. Both sizes support every `kind`.
 
 Enter and Space activate the button. Pointer clicks do not display the keyboard focus ring.
@@ -361,6 +374,36 @@ export component CustomButtonExample inherits VerticalLayout {
     }
 }
 ```
+
+### Jelly
+
+```slint
+import { SwagButton, SwagInput, SwagCheckBox, jelly-tabs, jelly-switcher } from "@swagui";
+
+SwagButton { text: "Save"; kind: jelly; }
+SwagButton { text: "Continue"; kind: jelly; jelly-color: #638eff35; jelly-blur: 8px; }
+SwagInput { label: "Project name"; jelly: true; }
+SwagCheckBox { text: "Remember me"; jelly: true; }
+jelly-tabs { tabs: ["Overview", "Activity", "Settings"]; }
+jelly-switcher { text: "Sync"; }
+```
+
+Jelly buttons use flexible width by default. Buttons, inputs and checkboxes share a deformed outline, a cursor-following glow and a short wave from the press position. Inputs retain native editing, selection, password reveal and validation states. The input style is also inherited by `SwagTextArea` and `SwagMaskedInput`.
+
+Jelly tabs and switchers use the Liquid interaction logic. While held, the thumb or indicator has 10% opacity, localized background blur and a size slightly larger than its track. Dragging preserves the existing elastic contour and release rules. Releasing a stretched control adds a short overshoot to its track and thumb. The idle switcher appearance matches Liquid.
+
+| Property | Components | Default |
+| --- | --- | --- |
+| `jelly-color` | Button, input, checkbox | `SwagTheme.jelly-surface` |
+| `jelly-blur` | Button, input, checkbox | `0px`; set a positive radius to enable |
+| `jelly-blur` | Tabs, switcher | `SwagTheme.jelly-blur` (`8px`), applied while held |
+| `jelly-strength` | All Jelly controls | `1`; use values from `0` to `2` |
+| `jelly-hold-delay` | Switcher | `120ms` before gradual held expansion |
+| `animated` | All Jelly controls | `true`; false makes state changes immediate and disables waves |
+
+Use `jelly-color` for the deformed surface's fill. `SwagTheme.jelly-highlight` controls its glow color. `SwagTabs { jelly: true; }` is also supported; `jelly-tabs` and `jelly-switcher` are small variants of the existing Liquid components.
+
+Short switcher taps hop to the other position without enlarging the thumb. Holding for 120ms starts gradual expansion. Buttons and fields indent locally under the click, then a damped wave travels through their outline. Waves stop after 760ms, and release motion settles within 720ms. Idle Jelly surfaces do not continuously request animation frames. Backdrop blur needs a supporting renderer; the gallery uses FemtoVG. Software-renderer snapshots verify shapes and interaction, but not backdrop blur.
 
 ## Tabs
 
@@ -703,6 +746,7 @@ For a custom layout, use `SwagRadioButton` with `text`, `checked`, and `enabled`
 | `ios-switcher` | iOS |
 | `switcher` | Swag |
 | `liquid-switcher` | Frosted glass with elastic dragging |
+| `jelly-switcher` | Liquid base with a translucent enlarged held thumb and spring release |
 
 All five components share the same API.
 
@@ -1241,6 +1285,51 @@ Configure [SwagTheme tokens](#theme-configuration) from the application to custo
 Set `default-font-family: "Onest"` on your root window. Set a color such as `SwagTheme.foreground` for your application's text.
 
 Input fields use a 16 px radius, modals use 24 px, and standard buttons and tabs use half their height. Set `rounded: true;` on `SwagInput` or `SwagMaskedInput` for pill-shaped fields with a 90% transparent outline. Focus, hover, and error borders retain their state colors at 50% opacity. Customize fields with `field-height`, `horizontal-padding`, and `text-alignment`.
+
+## Rendering
+
+Lazy rendering is enabled by default. Configure each window through `SwagConfig`; set `lazy-rendering` to false for standard rendering:
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `lazy-rendering` | `bool` | `true` |
+| `render-margin` | `length` | `200px` |
+
+```rust
+use slint::ComponentHandle;
+
+let config = window.global::<swag_ui::SwagConfig>();
+config.set_lazy_rendering(true);
+config.set_render_margin(200.0);
+```
+
+Wrap scrollable sections in `SwagLazy` and create their content with `if section.active`. The condition releases the child components outside the viewport and preload margin, including their animations. The wrapper retains the measured height so unloading does not collapse the scroll content. Existing components outside `SwagLazy` keep their usual behavior.
+
+```slint
+import { SwagLazy, SwagButton } from "@swagui";
+
+section := SwagLazy {
+    estimated-height: 48px;
+    if section.active: SwagButton {
+        text: "Save changes";
+        flexible: true;
+    }
+}
+```
+
+| `SwagLazy` property | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `enabled` | `bool` | `SwagConfig.lazy-rendering` | Enable viewport loading |
+| `preload` | `length` | `SwagConfig.render-margin` | Vertical preload margin |
+| `estimated-height` | `length` | `0px` | Initial placeholder height |
+| `keep-alive` | `bool` | `false` | Retain children after their first visit |
+| `active` | `bool`, output | From viewport and configuration | Condition for creating children |
+
+With `estimated-height: 0px`, content is created once to measure its height, then unloaded if offscreen. Supply an estimated height to defer that first creation until the section approaches the viewport; its measured size replaces the estimate. Automatically measured sections are measured again when their width changes.
+
+Unloaded controls lose their local state. Bind values to a model or properties outside the conditional content, or set `keep-alive: true` for forms and controls that should retain their state and focus. The gallery unloads heavy previews and retains stateful sections after their first visit. Its Lazy rendering switch changes `SwagConfig.lazy-rendering` at runtime. Lists, tables and trees continue to use their existing `ListView` virtualization.
+
+For message feeds and infinite scrolling, keep the loaded items, pagination cursor and loading flags outside row delegates. Use `ListView` for the rows and trigger pagination separately from their `init` callbacks. Keep the scrolling container alive to preserve its position while its rows are virtualized. Recycling a row should reuse the existing model data, without fetching the same message again.
 
 ## Connecting Slint and Rust
 

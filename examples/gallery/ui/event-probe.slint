@@ -1,5 +1,142 @@
-import { SwagTheme, SwagButton, SwagInput, Animate, SwagEvents, SwagPointer, SwagSelection } from "@swagui";
-import { ScrollView } from "std-widgets.slint";
+import { SwagCheckBox, jelly-switcher, liquid-switcher, jelly-tabs, SwagConfig, SwagLazy, SwagRow, SwagSpinner, MynaIcons, SwagTheme, SwagButton, SwagInput, Animate, SwagEvents, SwagPointer, SwagSelection } from "@swagui";
+import { ScrollView, ListView } from "std-widgets.slint";
+
+export component JellyProbe inherits Window {
+    title: "Jelly";
+    width: 860px; height: 560px;
+    background: SwagTheme.background;
+    default-font-family: SwagTheme.font-family;
+    default-font-size: SwagTheme.font-size;
+    in-out property <bool> effects-animated: true;
+    in-out property <bool> controls-enabled: true;
+    in-out property <bool> blur-enabled: true;
+    in-out property <int> clicks;
+    in-out property <int> check-events;
+    in-out property <int> switch-events;
+    in-out property <int> tab-events;
+    in-out property <int> edits;
+    in-out property <string> value <=> editor.text;
+    out property <bool> checked: choice.checked;
+    out property <bool> switch-checked: toggle.checked;
+    out property <bool> switch-dragging: toggle.dragging;
+    out property <bool> tab-dragging: tabs.dragging;
+    out property <int> tab-index: tabs.current-index;
+    out property <length> button-width: save.width;
+    out property <length> button-height: save.height;
+    out property <bool> input-focused: editor.has-focus;
+    public function select-input() { editor.select-all(); }
+
+    Rectangle {
+        x: 20px; y: 48px; width: 820px; height: 160px;
+        border-radius: 24px; clip: true;
+        background: @linear-gradient(115deg, #20202b, #354662, #57384d, #20202b);
+        for index in 60: Rectangle { x: index * 14px; width: 2px; height: parent.height; background: #ffffff26; }
+    }
+    SwagRow {
+        x: 40px; y: 76px; width: 360px; height: 48px;
+        save := SwagButton { text: "Save project"; icon: MynaIcons.check; kind: jelly; animated: root.effects-animated; enabled: root.controls-enabled; jelly-blur: root.blur-enabled ? 8px : 0px; api-help: false; clicked => { root.clicks += 1; } }
+        SwagButton { text: "Continue"; kind: jelly; jelly-color: #638eff35; animated: root.effects-animated; enabled: root.controls-enabled; api-help: false; }
+    }
+    choice := SwagCheckBox { x: 420px; y: 84px; text: "Remember me"; jelly: true; animated: root.effects-animated; enabled: root.controls-enabled; api-help: false; toggled => { root.check-events += 1; } }
+    toggle := jelly-switcher { x: 640px; y: 78px; text: self.checked ? "On" : "Off"; jelly-blur: root.blur-enabled ? 8px : 0px; animated: root.effects-animated; enabled: root.controls-enabled; api-help: false; toggled => { root.switch-events += 1; } }
+    liquid-switcher { x: 640px; y: 154px; text: "Liquid"; animated: root.effects-animated; enabled: root.controls-enabled; api-help: false; }
+    editor := SwagInput { x: 40px; y: 240px; width: 360px; label: "Project name"; text: "SwagUI"; jelly: true; jelly-blur: root.blur-enabled ? 8px : 0px; animated: root.effects-animated; enabled: root.controls-enabled; api-help: false; edited => { root.edits += 1; } }
+    SwagInput { x: 440px; y: 240px; width: 380px; label: "Password"; type: password; with-eye-hide: true; placeholder: "Enter password"; rounded: true; jelly: true; animated: root.effects-animated; enabled: root.controls-enabled; api-help: false; }
+    tabs := jelly-tabs { x: 40px; y: 370px; width: 780px; tabs: ["Overview", "Activity", "Settings"]; jelly-blur: root.blur-enabled ? 8px : 0px; animated: root.effects-animated; enabled: root.controls-enabled; api-help: false; selected => { root.tab-events += 1; } }
+    SwagRow {
+        x: 40px; y: 480px; width: 780px; height: 32px;
+        SwagCheckBox { text: "Blur"; checked <=> root.blur-enabled; api-help: false; }
+        SwagCheckBox { text: "Motion"; checked <=> root.effects-animated; api-help: false; }
+        SwagCheckBox { text: "Light theme"; checked <=> SwagTheme.light; api-help: false; }
+    }
+}
+
+export component RenderingProbe inherits Window {
+    width: 640px; height: 480px;
+    background: SwagTheme.background;
+    default-font-family: SwagTheme.font-family;
+    default-font-size: SwagTheme.font-size;
+    in-out property <length> scroll-y <=> scroll.content-y;
+    in-out property <length> clip-height: 140px;
+    in-out property <length> section-width: 240px;
+    in-out property <bool> keep-alive: false;
+    in-out property <int> creations;
+    in-out property <int> measurements;
+    in-out property <string> value: "Saved";
+    in-out property <string> button-text: "OK";
+    in-out property <length> button-padding: 22px;
+    in-out property <bool> button-icon: false;
+    in-out property <bool> button-loading: false;
+    in-out property <bool> button-stretch: false;
+    in-out property <int> clicks;
+    in property <[string]> messages;
+    in-out property <length> history-y <=> history.content-y;
+    in-out property <int> message-views;
+    out property <bool> active: lazy.active;
+    out property <length> lazy-height: lazy.height;
+    out property <bool> measured-active: measured.active;
+    out property <length> measured-height: measured.height;
+    out property <length> flexible-width: flexible.width;
+    out property <length> flexible-height: flexible.height;
+    out property <length> ghost-height: ghost-button.height;
+    out property <length> small-height: small-button.height;
+    out property <length> regular-height: regular.height;
+    out property <length> label-width: label.preferred-width;
+    private property <image> empty-icon;
+
+    Rectangle {
+        x: 20px; y: 20px; width: 280px; height: root.clip-height;
+        clip: true;
+        scroll := ScrollView {
+            x: 0px; y: 0px; width: parent.width; height: 220px;
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width; content-height: 900px;
+            lazy := SwagLazy {
+                y: 300px; width: 240px;
+                estimated-height: 140px;
+                keep-alive: root.keep-alive;
+                if lazy.active: Rectangle {
+                    height: 140px;
+                    init => { root.creations += 1; }
+                    SwagInput { x: 0px; y: 0px; width: parent.width; text <=> root.value; api-help: false; animated: false; }
+                    SwagSpinner { x: 0px; y: 80px; api-help: false; }
+                }
+            }
+            measured := SwagLazy {
+                y: 650px; width: root.section-width;
+                if measured.active: Rectangle {
+                    height: parent.width / 3;
+                    init => { root.measurements += 1; }
+                    background: SwagTheme.accent;
+                }
+            }
+        }
+    }
+    SwagRow {
+        x: 20px; y: 280px; width: 600px; height: 48px;
+        alignment: root.button-stretch ? LayoutAlignment.stretch : LayoutAlignment.start;
+        flexible := SwagButton {
+            text: root.button-text; flexible: true; stretch: root.button-stretch;
+            horizontal-padding: root.button-padding;
+            icon: root.button-icon ? MynaIcons.check : root.empty-icon;
+            loading: root.button-loading; animated: false; api-help: false;
+            clicked => { root.clicks += 1; }
+        }
+        regular := SwagButton { text: "Regular"; animated: false; api-help: false; }
+        ghost-button := SwagButton { text: "Ghost"; flexible: true; kind: ghost; animated: false; api-help: false; }
+        small-button := SwagButton { text: "Small"; flexible: true; size: small; animated: false; api-help: false; }
+    }
+    label := Text { visible: false; text: root.button-text; font-size: SwagTheme.font-size; font-weight: 500; }
+    history := ListView {
+        x: 340px; y: 20px; width: 280px; height: 200px;
+        horizontal-scrollbar-policy: always-off;
+        for message in root.messages: Rectangle {
+            height: 40px;
+            init => { root.message-views += 1; }
+            Text { text: message; color: SwagTheme.foreground; }
+        }
+    }
+}
 
 export component EventProbe inherits Window {
     width: 640px; height: 480px;

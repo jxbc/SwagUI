@@ -27,7 +27,7 @@ Import the needed names from `@swagui`.
 
 | Need | Component and main API |
 | --- | --- |
-| Action | `SwagButton`: `text`, `icon`, `kind`, `size`, `enabled`, `loading`, `clicked` |
+| Action | `SwagButton`: `text`, `icon`, `kind`, `size`, `flexible`, `enabled`, `loading`, `clicked` |
 | Text | `SwagText`: `kind` (`h1`–`h6`, `body`, `caption`), native Text properties |
 | Form | `SwagInput`, `SwagTextArea`, `SwagMaskedInput`: `text`, `label`, `error`, `edited(string)`, `accepted(string)` |
 | Choice | `SwagSelect`, `SwagMultiSelect`, `SwagCheckBox`, `SwagRadioGroup`, switcher variants |
@@ -37,6 +37,8 @@ Import the needed names from `@swagui`.
 | Feedback | `SwagAlert`, `SwagBadge`, `SwagChip`, `SwagProgress`, `SwagCircularProgress`, `SwagSpinner` |
 | Files | `SwagFileButton`, `SwagDropZone`; requires the default `files` feature |
 | Form snapshot | `FormData`: `name`, `collect()`, `submit()`, `data`, `submitted(SwagFormData)` |
+| Viewport loading | `SwagLazy`: `active`, `estimated-height`, `preload`, `keep-alive`; configure through `SwagConfig` |
+| Jelly | `SwagButton { kind: jelly; }`, inputs/checkboxes with `jelly: true`, `jelly-tabs`, `jelly-switcher` |
 
 Read the declaration for exact types and variant-specific parameters instead of guessing property names. `SwagApiHelp` provides optional API hints in the gallery. Applications normally leave it disabled.
 
@@ -65,6 +67,28 @@ Use `SwagTheme` as the single palette. Put application-specific `SwagTheme` sett
 Component color properties default to theme bindings. Explicit local values take precedence: for example `SwagButton { background: #8040c0; foreground: #ffffff; }`, `SwagInput { background: #181820; border-color: #8040c0; }` or `SwagText { color: #ffffff; }`. A later theme change does not overwrite those explicit values. Native colors on a container do not automatically recolor every child; use the component's exposed properties or the relevant theme tokens.
 
 Do not copy the whole palette into every component. Do not change existing text or appearance while implementing unrelated behavior.
+
+## Render scrollable content on demand
+
+`SwagConfig.lazy-rendering` defaults to true and `render-margin` to 200px. Set these once per window in the application's existing configuration. Disabling lazy rendering keeps all wrapped content active.
+
+By default, use `section := SwagLazy { if section.active: VerticalLayout { ... } }` around expensive scrollable sections. The conditional is required to create and release the children. The wrapper preserves the measured height outside the viewport. Set `estimated-height` to a known or approximate section height to skip initial creation; without it, the content is measured once before unloading. Width changes invalidate automatically measured heights. Use standard rendering only when requested or required by the content's lifecycle.
+
+Keep user data in models or properties outside the conditional children. Use `keep-alive: true` for sections whose local state or focus must survive scrolling; those children remain allocated after their first visit. Do not apply unloading to form fields with unbound local values, or move externally referenced element IDs into a conditional without updating their callers. Keep existing `ListView` virtualization for large collections.
+
+For infinite scrolling and message feeds, retain loaded data, pagination cursors and loading flags outside row delegates. Virtualize rows through `ListView` and keep the scrolling container alive so its position is preserved. Trigger pagination separately from row initialization so recycling a visual row does not fetch its data again.
+
+For content-width buttons use `SwagButton { flexible: true; }`. Regular text buttons keep 48px height and 22px side padding, including ghost; small buttons use 36px and 14px. `horizontal-padding` overrides the padding, and `stretch: true` allows filling the layout. Reuse this parameter instead of adding another button component.
+
+## Jelly controls
+
+Use the existing controls and their Jelly parameters rather than creating separate button, input or checkbox implementations. `SwagButton.kind: jelly` enables flexible width by default. `SwagInput.jelly` is inherited by textarea and masked inputs. `jelly-tabs` and `jelly-switcher` inherit their Liquid components and preserve selection, dragging, keyboard, cancellation and release behavior.
+
+`jelly-color` sets the button/input/checkbox surface fill. `jelly-blur` defaults to 0px on those surfaces and to `SwagTheme.jelly-blur` (8px) on held tab indicators and switcher thumbs. Held indicators use 10% opacity, not 90% opacity. `jelly-strength` adjusts deformation; use values from 0 to 2. Preserve `animated: false`, disabled, read-only, focus and validation behavior.
+
+Distinguish switcher taps from holding: taps hop across without enlarging the thumb; holding for `jelly-hold-delay` (120ms) starts gradual expansion. Buttons and inputs indent locally under the click and propagate a damped wave through their outline.
+
+Keep animation finite: pointer glow and deformation respond to state changes, the click wave stops after 760ms, and release overshoot settles within 720ms. Do not add an always-running timer or an unconditional `animation-tick()` binding. Keep backdrop blur localized and verify it with the FemtoVG preview rather than assuming a software snapshot proves blur.
 
 ## Animate any content
 
