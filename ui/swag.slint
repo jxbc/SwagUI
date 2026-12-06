@@ -1791,13 +1791,19 @@ component SwagChoice inherits Rectangle {
             background: !root.enabled ? (root.checked ? SwagTheme.disabled-checked : SwagTheme.surface) : root.checked ? (touch.pressed ? root.tint.darker(0.15) : touch.has-hover ? root.tint.brighter(0.12) : root.tint) : touch.pressed ? SwagTheme.raised : SwagTheme.surface;
             animate background, border-color { duration: root.animated ? SwagTheme.motion : 0ms; }
 
-            if root.checked && !root.radio: Image {
+            if root.checked && !root.radio: Path {
                 x: 3px;
                 y: 3px;
                 width: 16px;
                 height: 16px;
-                source: MynaIcons.check;
-                colorize: root.enabled ? SwagTheme.white : SwagTheme.disabled-checkmark;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                fill: transparent;
+                stroke: root.enabled ? SwagTheme.white : SwagTheme.disabled-checkmark;
+                stroke-width: 2.5px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                commands: "m6 13.626 1.606 1.722c.886.95 1.329 1.424 1.825 1.574.436.131.9.096 1.315-.1.473-.224.852-.761 1.612-1.836L18 7";
                 accessible-role: none;
             }
             if root.checked && root.radio: Rectangle {
