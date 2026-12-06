@@ -20,11 +20,1061 @@ where
         globals.global_CodeLogic.clone(),
         Default::default(),
     ));
+    initialize_events(
+        &EventLogic(globals.global_EventLogic.clone(), Default::default()),
+        window.clone(),
+    );
+    initialize_forms(
+        &FormLogic(globals.global_FormLogic.clone(), Default::default()),
+        window.clone(),
+    );
     #[cfg(feature = "files")]
     initialize_files(
         &FileLogic(globals.global_FileLogic.clone(), Default::default()),
         window,
     );
+}
+
+#[derive(Default)]
+struct EventMessage {
+    kind: SwagEventKind,
+    pointer: SwagPointer,
+    selection: SwagSelection,
+    key: i_slint_core::items::KeyEvent,
+    value: slint::SharedString,
+    source: slint::SharedString,
+    state: bool,
+}
+
+#[derive(Default)]
+struct PointerState {
+    hover: bool,
+    pressed: bool,
+    start: slint::LogicalPosition,
+    start_local: slint::LogicalPosition,
+    last: slint::LogicalPosition,
+    click: Option<(
+        i_slint_core::animations::Instant,
+        slint::LogicalPosition,
+        u8,
+    )>,
+    moved: bool,
+}
+
+struct EventSubscription {
+    marker: i_slint_core::item_tree::ItemWeak,
+    root: i_slint_core::item_tree::ItemWeak,
+    options: SwagEventOptions,
+    emit: std::rc::Rc<dyn Fn(EventMessage)>,
+    pointer: std::cell::RefCell<PointerState>,
+    trackers: std::cell::RefCell<Vec<i_slint_core::properties::ChangeTracker>>,
+    lazy_fired: std::pin::Pin<Box<i_slint_core::Property<bool>>>,
+    screen_state: std::cell::Cell<Option<bool>>,
+    lazy_state: std::cell::Cell<Option<bool>>,
+}
+
+type EventHookChain =
+    std::rc::Rc<std::cell::RefCell<Option<i_slint_core::context::WindowEventHook>>>;
+
+thread_local! {
+    static EVENT_SUBSCRIPTIONS: std::cell::RefCell<std::rc::Rc<Vec<std::rc::Weak<EventSubscription>>>> = Default::default();
+    static EVENT_MODIFIERS: std::cell::Cell<[bool; 8]> = const { std::cell::Cell::new([false; 8]) };
+    static EVENT_HOOK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static EVENT_HOOK_CHAIN: std::cell::RefCell<Option<EventHookChain>> = const { std::cell::RefCell::new(None) };
+}
+
+fn update_event_modifiers(event: &slint::platform::WindowEvent) {
+    use slint::platform::{Key, WindowEvent};
+    let (text, pressed) = match event {
+        WindowEvent::KeyPressed { text } => (text, true),
+        WindowEvent::KeyReleased { text } => (text, false),
+        WindowEvent::WindowActiveChanged(false) => {
+            EVENT_MODIFIERS.with(|state| state.set([false; 8]));
+            return;
+        }
+        _ => return,
+    };
+    let keys = [
+        Key::Shift,
+        Key::ShiftR,
+        Key::Control,
+        Key::ControlR,
+        Key::Alt,
+        Key::AltGr,
+        Key::Meta,
+        Key::MetaR,
+    ];
+    if let Some(index) = text
+        .chars()
+        .next()
+        .and_then(|text| keys.iter().position(|key| char::from(*key) == text))
+    {
+        EVENT_MODIFIERS.with(|state| {
+            let mut keys = state.get();
+            keys[index] = pressed;
+            state.set(keys);
+        });
+    }
+}
+
+fn event_modifiers() -> i_slint_core::items::KeyboardModifiers {
+    EVENT_MODIFIERS.with(|state| {
+        let keys = state.get();
+        let mut modifiers = i_slint_core::items::KeyboardModifiers::default();
+        modifiers.shift = keys[0] || keys[1];
+        modifiers.alt = keys[4] || keys[5];
+        modifiers.control = if cfg!(target_os = "macos") {
+            keys[6] || keys[7]
+        } else {
+            keys[2] || keys[3]
+        };
+        modifiers.meta = if cfg!(target_os = "macos") {
+            keys[2] || keys[3]
+        } else {
+            keys[6] || keys[7]
+        };
+        modifiers
+    })
+}
+
+fn event_contains(
+    root: &i_slint_core::item_tree::ItemRc,
+    item: &i_slint_core::item_tree::ItemRc,
+) -> bool {
+    use i_slint_core::item_tree::ParentItemTraversalMode;
+    let mut current = Some(item.clone());
+    while let Some(item) = current {
+        if item == *root {
+            return true;
+        }
+        current = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+    }
+    false
+}
+
+fn event_bounds(item: &i_slint_core::item_tree::ItemRc) -> i_slint_core::lengths::LogicalRect {
+    let geometry = item.geometry();
+    let Some(tree) = item.window_adapter().and_then(|adapter| {
+        i_slint_core::window::WindowInner::from_pub(adapter.window()).try_component()
+    }) else {
+        return geometry;
+    };
+    item.transform_to_item_tree(&tree)
+        .outer_transformed_rect(&geometry.cast())
+        .cast()
+}
+
+fn event_viewport(item: &i_slint_core::item_tree::ItemRc) -> i_slint_core::lengths::LogicalRect {
+    use i_slint_core::item_tree::ParentItemTraversalMode;
+    let Some(adapter) = item.window_adapter() else {
+        return Default::default();
+    };
+    let size = adapter
+        .window()
+        .size()
+        .to_logical(adapter.window().scale_factor());
+    let mut viewport = i_slint_core::lengths::LogicalRect::from_size(
+        i_slint_core::lengths::LogicalSize::new(size.width, size.height),
+    );
+    let mut parent = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+    while let Some(ancestor) = parent {
+        if ancestor.borrow().as_ref().clips_children() {
+            viewport = viewport
+                .intersection(&event_bounds(&ancestor))
+                .unwrap_or_default();
+        }
+        parent = ancestor.parent_item(ParentItemTraversalMode::StopAtPopups);
+    }
+    viewport
+}
+
+fn selection_data(
+    value: slint::SharedString,
+    anchor: i32,
+    cursor: i32,
+    source: slint::SharedString,
+    bounds: i_slint_core::lengths::LogicalRect,
+    origin: i_slint_core::lengths::LogicalPoint,
+) -> SwagSelection {
+    let boundary = |offset: i32| {
+        let mut offset = (offset.max(0) as usize).min(value.len());
+        while !value.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        offset
+    };
+    let anchor = boundary(anchor);
+    let cursor = boundary(cursor);
+    let start = anchor.min(cursor);
+    let end = anchor.max(cursor);
+    SwagSelection {
+        text: value[start..end].into(),
+        start: start as i32,
+        end: end as i32,
+        anchor: anchor as i32,
+        cursor: cursor as i32,
+        start_character: value[..start].chars().count() as i32,
+        end_character: value[..end].chars().count() as i32,
+        reversed: cursor < anchor,
+        x: bounds.origin.x - origin.x,
+        y: bounds.origin.y - origin.y,
+        window_x: bounds.origin.x,
+        window_y: bounds.origin.y,
+        width: bounds.size.width,
+        height: bounds.size.height,
+        value,
+        source,
+        ..Default::default()
+    }
+}
+
+impl EventSubscription {
+    fn send(&self, message: EventMessage) {
+        if self.marker.upgrade().is_some() {
+            (self.emit)(message);
+        }
+    }
+
+    fn observe(self: &std::rc::Rc<Self>) {
+        use i_slint_core::accessibility::AccessibleStringProperty;
+        use i_slint_core::items::{FocusScope, TextInput};
+        use i_slint_core::properties::ChangeTracker;
+        let Some(root) = self.root.upgrade() else {
+            return;
+        };
+        if self.options.screen || self.options.lazy {
+            let tracker = ChangeTracker::default();
+            let weak = std::rc::Rc::downgrade(self);
+            tracker.init_delayed(
+                weak,
+                |weak| {
+                    let subscription = weak.upgrade()?;
+                    if !subscription.options.screen
+                        && subscription.options.lazy_once
+                        && subscription.lazy_fired.as_ref().get()
+                    {
+                        return None;
+                    }
+                    let marker = subscription.marker.upgrade()?;
+                    let bounds = event_bounds(&marker);
+                    let viewport = event_viewport(&marker);
+                    let margin = subscription.options.lazy_margin.max(0.0)
+                        + viewport.height() * subscription.options.lazy_percent.max(0.0) / 100.0;
+                    let lazy_viewport = viewport.inflate(0.0, margin);
+                    Some((
+                        bounds.intersects(&viewport),
+                        !viewport.is_empty() && bounds.intersects(&lazy_viewport),
+                    ))
+                },
+                |weak, states| {
+                    let (Some(subscription), Some((screen, lazy))) = (weak.upgrade(), states)
+                    else {
+                        return;
+                    };
+                    if subscription.options.screen
+                        && subscription.screen_state.replace(Some(*screen)) != Some(*screen)
+                    {
+                        subscription.send(EventMessage {
+                            kind: SwagEventKind::Screen,
+                            state: *screen,
+                            ..Default::default()
+                        });
+                    }
+                    if subscription.options.lazy
+                        && (!subscription.options.lazy_once
+                            || !subscription.lazy_fired.as_ref().get())
+                        && subscription.lazy_state.replace(Some(*lazy)) != Some(*lazy)
+                    {
+                        if *lazy {
+                            subscription.lazy_fired.as_ref().set(true);
+                        }
+                        subscription.send(EventMessage {
+                            kind: SwagEventKind::Lazy,
+                            state: *lazy,
+                            ..Default::default()
+                        });
+                    }
+                },
+            );
+            self.trackers.borrow_mut().push(tracker);
+        }
+        if self.options.change || self.options.selection {
+            root.visit_descendants::<()>(|item| {
+                if item.downcast::<TextInput>().is_none() {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                let source = item
+                    .accessible_string_property(AccessibleStringProperty::Id)
+                    .filter(|id| !id.is_empty())
+                    .or_else(|| item.accessible_string_property(AccessibleStringProperty::Label))
+                    .unwrap_or_default();
+                if self.options.change {
+                    let tracker = ChangeTracker::default();
+                    tracker.init(
+                        (
+                            std::rc::Rc::downgrade(self),
+                            item.downgrade(),
+                            source.clone(),
+                        ),
+                        |(_, item, _)| {
+                            let item = item.upgrade()?;
+                            Some(item.downcast::<TextInput>()?.as_pin_ref().text())
+                        },
+                        |(subscription, _, source), value| {
+                            if let (Some(subscription), Some(value)) =
+                                (subscription.upgrade(), value)
+                            {
+                                subscription.send(EventMessage {
+                                    kind: SwagEventKind::Change,
+                                    value: value.clone(),
+                                    source: source.clone(),
+                                    ..Default::default()
+                                });
+                            }
+                        },
+                    );
+                    self.trackers.borrow_mut().push(tracker);
+                }
+                if self.options.selection {
+                    let tracker = ChangeTracker::default();
+                    tracker.init(
+                        (std::rc::Rc::downgrade(self), item.downgrade(), source),
+                        |(subscription, item, _)| {
+                            let item = item.upgrade()?;
+                            let input = item.downcast::<TextInput>()?;
+                            let input = input.as_pin_ref();
+                            let marker = subscription.upgrade()?.marker.upgrade()?;
+                            Some((
+                                input.text(),
+                                input.anchor_position_byte_offset(),
+                                input.cursor_position_byte_offset(),
+                                event_bounds(&item),
+                                marker.map_to_window(Default::default()),
+                            ))
+                        },
+                        |(subscription, item, source), selection| {
+                            let (
+                                Some(subscription),
+                                Some(item),
+                                Some((value, anchor, cursor, bounds, origin)),
+                            ) = (subscription.upgrade(), item.upgrade(), selection)
+                            else {
+                                return;
+                            };
+                            let mut selection = selection_data(
+                                value.clone(),
+                                *anchor,
+                                *cursor,
+                                source.clone(),
+                                *bounds,
+                                *origin,
+                            );
+                            if let (Some(adapter), Some(input)) =
+                                (item.window_adapter(), item.downcast::<TextInput>())
+                            {
+                                let input = input.as_pin_ref();
+                                let renderer = adapter.renderer();
+                                let caret = renderer.text_input_cursor_rect_for_byte_offset(
+                                    input,
+                                    &item,
+                                    selection.cursor as usize,
+                                    input.cursor_position_affinity(),
+                                );
+                                let anchor = renderer.text_input_cursor_rect_for_byte_offset(
+                                    input,
+                                    &item,
+                                    selection.anchor as usize,
+                                    input.cursor_position_affinity(),
+                                );
+                                let cursor_window = item.map_to_window(
+                                    item.geometry().origin + caret.origin.to_vector(),
+                                );
+                                let anchor_window = item.map_to_window(
+                                    item.geometry().origin + anchor.origin.to_vector(),
+                                );
+                                selection.cursor_x = cursor_window.x - origin.x;
+                                selection.cursor_y = cursor_window.y - origin.y;
+                                selection.anchor_x = anchor_window.x - origin.x;
+                                selection.anchor_y = anchor_window.y - origin.y;
+                                selection.window_cursor_x = cursor_window.x;
+                                selection.window_cursor_y = cursor_window.y;
+                                selection.cursor_height = caret.height();
+                            }
+                            subscription.send(EventMessage {
+                                kind: SwagEventKind::Selection,
+                                selection,
+                                ..Default::default()
+                            });
+                        },
+                    );
+                    self.trackers.borrow_mut().push(tracker);
+                }
+                std::ops::ControlFlow::Continue(())
+            });
+        }
+        if self.options.focus {
+            let tracker = ChangeTracker::default();
+            tracker.init_delayed(
+                (std::rc::Rc::downgrade(self), self.root.clone()),
+                |(_, root)| {
+                    let Some(root) = root.upgrade() else {
+                        return false;
+                    };
+                    let mut focused = false;
+                    root.visit_descendants::<()>(|item| {
+                        focused |= item
+                            .downcast::<TextInput>()
+                            .is_some_and(|input| input.as_pin_ref().has_focus())
+                            || item
+                                .downcast::<FocusScope>()
+                                .is_some_and(|scope| scope.as_pin_ref().has_focus());
+                        if focused {
+                            std::ops::ControlFlow::Break(())
+                        } else {
+                            std::ops::ControlFlow::Continue(())
+                        }
+                    });
+                    focused
+                },
+                |(subscription, _), state| {
+                    if let Some(subscription) = subscription.upgrade() {
+                        subscription.send(EventMessage {
+                            kind: SwagEventKind::Focus,
+                            state: *state,
+                            ..Default::default()
+                        });
+                    }
+                },
+            );
+            self.trackers.borrow_mut().push(tracker);
+        }
+    }
+
+    fn handle(
+        &self,
+        adapter: &std::rc::Rc<dyn slint::platform::WindowAdapter>,
+        event: &slint::platform::WindowEvent,
+    ) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let (Some(marker), Some(root)) = (self.marker.upgrade(), self.root.upgrade()) else {
+            return;
+        };
+        if !marker
+            .window_adapter()
+            .is_some_and(|window| std::rc::Rc::ptr_eq(&window, adapter))
+        {
+            return;
+        }
+        let window = i_slint_core::window::WindowInner::from_pub(adapter.window());
+        if self.options.keys {
+            if let WindowEvent::KeyPressed { text } | WindowEvent::KeyPressRepeated { text } = event
+            {
+                let focused = window
+                    .focus_item
+                    .borrow()
+                    .upgrade()
+                    .is_some_and(|item| event_contains(&root, &item));
+                if focused || self.options.global_keys {
+                    let mut key = i_slint_core::items::KeyEvent::default();
+                    key.text = text.clone();
+                    key.modifiers = event_modifiers();
+                    key.repeat = matches!(event, WindowEvent::KeyPressRepeated { .. });
+                    self.send(EventMessage {
+                        kind: SwagEventKind::Key,
+                        key,
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+        if !(self.options.pointer
+            || self.options.clicks
+            || self.options.moving
+            || self.options.tracking)
+        {
+            return;
+        }
+        let bounds = event_bounds(&marker);
+        let position = match event {
+            WindowEvent::PointerPressed { position, .. }
+            | WindowEvent::PointerReleased { position, .. }
+            | WindowEvent::PointerMoved { position } => *position,
+            WindowEvent::PointerExited
+            | WindowEvent::WindowActiveChanged(false)
+            | WindowEvent::CloseRequested => self.pointer.borrow().last,
+            _ => return,
+        };
+        let point = i_slint_core::lengths::LogicalPoint::new(position.x, position.y);
+        let geometry = marker.geometry();
+        let local = window
+            .try_component()
+            .and_then(|tree| marker.transform_to_item_tree(&tree).inverse())
+            .map(|transform| {
+                transform.transform_point(point.cast()).cast() - geometry.origin.to_vector()
+            })
+            .unwrap_or_else(|| {
+                i_slint_core::lengths::LogicalPoint::new(
+                    position.x - bounds.origin.x,
+                    position.y - bounds.origin.y,
+                )
+            });
+        let routed = root
+            .downcast::<i_slint_core::items::TouchArea>()
+            .is_some_and(|area| area.as_pin_ref().has_hover());
+        let inside = routed
+            && i_slint_core::lengths::LogicalRect::from_size(geometry.size).contains(local)
+            && event_viewport(&marker).contains(point)
+            && !matches!(
+                event,
+                WindowEvent::PointerExited
+                    | WindowEvent::WindowActiveChanged(false)
+                    | WindowEvent::CloseRequested
+            );
+        let mut messages: [Option<EventMessage>; 5] = Default::default();
+        let mut count = 0;
+        let mut push = |message| {
+            messages[count] = Some(message);
+            count += 1;
+        };
+        let mut state = self.pointer.borrow_mut();
+        let was_pressed = state.pressed;
+        let hover_changed = inside != state.hover;
+        state.last = position;
+        if inside != state.hover {
+            state.hover = inside;
+            push(EventMessage {
+                kind: SwagEventKind::Hover,
+                state: inside,
+                ..Default::default()
+            });
+        }
+        let mut button = PointerEventButton::Other;
+        let mut phase = SwagEventKind::Pointer;
+        match event {
+            WindowEvent::PointerPressed {
+                button: pressed_button,
+                ..
+            } if inside && *pressed_button == PointerEventButton::Left => {
+                state.pressed = true;
+                state.start = position;
+                state.start_local = slint::LogicalPosition::new(local.x, local.y);
+                state.moved = false;
+                button = *pressed_button;
+                if self.options.tracking {
+                    phase = SwagEventKind::Start;
+                }
+            }
+            WindowEvent::PointerMoved { .. } => {
+                if state.pressed
+                    && (position.x - state.start.x).hypot(position.y - state.start.y)
+                        > self.options.click_distance.max(0.0)
+                {
+                    state.moved = true;
+                }
+                if state.pressed && self.options.tracking {
+                    phase = SwagEventKind::Tracking;
+                } else if inside && self.options.moving {
+                    phase = SwagEventKind::Move;
+                }
+            }
+            WindowEvent::PointerReleased {
+                button: released_button,
+                ..
+            } if *released_button == PointerEventButton::Left && state.pressed => {
+                state.pressed = false;
+                button = *released_button;
+                if self.options.tracking {
+                    phase = SwagEventKind::End;
+                }
+            }
+            WindowEvent::PointerExited
+            | WindowEvent::WindowActiveChanged(false)
+            | WindowEvent::CloseRequested => {
+                if state.pressed && self.options.tracking {
+                    phase = SwagEventKind::Cancel;
+                }
+                state.pressed = false;
+                state.click = None;
+            }
+            _ => {}
+        }
+        let pointer = SwagPointer {
+            x: local.x,
+            y: local.y,
+            window_x: position.x,
+            window_y: position.y,
+            start_x: state.start_local.x,
+            start_y: state.start_local.y,
+            delta_x: position.x - state.start.x,
+            delta_y: position.y - state.start.y,
+            progress_x: (local.x / geometry.width().max(1.0)).clamp(0.0, 1.0),
+            progress_y: (local.y / geometry.height().max(1.0)).clamp(0.0, 1.0),
+            pressed: state.pressed,
+            button,
+            modifiers: event_modifiers(),
+        };
+        if matches!(
+            event,
+            WindowEvent::PointerReleased {
+                button: PointerEventButton::Left,
+                ..
+            }
+        ) && inside
+            && was_pressed
+        {
+            let distance = self.options.click_distance.max(0.0);
+            let near = |left: slint::LogicalPosition, right: slint::LogicalPosition| {
+                (left.x - right.x).hypot(left.y - right.y) <= distance
+            };
+            if self.options.clicks && !state.moved && near(position, state.start) {
+                let now = i_slint_core::animations::Instant::now(window.context());
+                let clicks = state
+                    .click
+                    .filter(|(time, point, _)| {
+                        now.duration_since(*time).as_millis()
+                            <= self.options.click_interval.max(0) as u128
+                            && near(position, *point)
+                    })
+                    .map_or(1, |(_, _, count)| count % 3 + 1);
+                state.click = Some((now, position, clicks));
+                push(EventMessage {
+                    kind: SwagEventKind::Click,
+                    pointer: pointer.clone(),
+                    ..Default::default()
+                });
+                if clicks == 2 || clicks == 3 {
+                    push(EventMessage {
+                        kind: if clicks == 2 {
+                            SwagEventKind::Double
+                        } else {
+                            SwagEventKind::Triple
+                        },
+                        pointer: pointer.clone(),
+                        ..Default::default()
+                    });
+                }
+            } else {
+                state.click = None;
+            }
+        }
+        if inside || phase != SwagEventKind::Pointer || was_pressed || hover_changed {
+            push(EventMessage {
+                kind: phase,
+                pointer,
+                ..Default::default()
+            });
+        }
+        drop(state);
+        for message in messages.into_iter().flatten() {
+            self.send(message);
+        }
+    }
+}
+
+fn clear_unused_event_hook() {
+    let live = EVENT_SUBSCRIPTIONS.with(|subscriptions| {
+        subscriptions.borrow().iter().any(|entry| {
+            entry
+                .upgrade()
+                .is_some_and(|entry| entry.marker.upgrade().is_some())
+        })
+    });
+    if !live && EVENT_HOOK.with(|installed| installed.get()) {
+        EVENT_HOOK_CHAIN.with(|chain| {
+            if let Some(chain) = chain.borrow_mut().take() {
+                let _ = i_slint_core::context::set_window_event_hook(chain.borrow_mut().take());
+            }
+        });
+        EVENT_HOOK.with(|installed| installed.set(false));
+        EVENT_MODIFIERS.with(|state| state.set([false; 8]));
+        EVENT_SUBSCRIPTIONS.with(|subscriptions| *subscriptions.borrow_mut() = Default::default());
+    }
+}
+
+fn event_options_enabled(options: &SwagEventOptions) -> bool {
+    options.pointer
+        || options.clicks
+        || options.moving
+        || options.tracking
+        || options.keys
+        || options.change
+        || options.selection
+        || options.screen
+        || options.lazy
+        || options.focus
+}
+
+fn find_event_marker(window: &WindowGetter, id: i32) -> Option<i_slint_core::item_tree::ItemRc> {
+    use i_slint_core::accessibility::AccessibleStringProperty;
+    use i_slint_core::item_tree::ItemRc;
+    let adapter = window()?;
+    let window = i_slint_core::window::WindowInner::from_pub(adapter.window());
+    let tree = window.try_component()?;
+    let expected = format!("swag-events-{id}");
+    for tree in std::iter::once(tree).chain(
+        window
+            .active_popups()
+            .iter()
+            .map(|popup| popup.component.clone()),
+    ) {
+        let found = ItemRc::new_root(tree).visit_descendants(|item| {
+            if item
+                .accessible_string_property(AccessibleStringProperty::Id)
+                .is_some_and(|value| value == expected)
+            {
+                std::ops::ControlFlow::Break(item.clone())
+            } else {
+                std::ops::ControlFlow::Continue(())
+            }
+        });
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+fn register_event_hook(subscription: &std::rc::Rc<EventSubscription>) {
+    EVENT_SUBSCRIPTIONS.with(|subscriptions| {
+        let mut subscriptions = subscriptions.borrow_mut();
+        let entries = std::rc::Rc::make_mut(&mut subscriptions);
+        entries.retain(|entry| entry.strong_count() > 0);
+        entries.push(std::rc::Rc::downgrade(subscription));
+    });
+    if EVENT_HOOK.with(|installed| installed.replace(true)) {
+        return;
+    }
+    let previous = std::rc::Rc::new(std::cell::RefCell::new(
+        None::<i_slint_core::context::WindowEventHook>,
+    ));
+    let chain = previous.clone();
+    let result = i_slint_core::context::set_window_event_hook(Some(Box::new(
+        move |adapter, event, result| {
+            update_event_modifiers(event);
+            let subscriptions =
+                EVENT_SUBSCRIPTIONS.with(|subscriptions| subscriptions.borrow().clone());
+            let mut live = false;
+            for subscription in subscriptions.iter().filter_map(std::rc::Weak::upgrade) {
+                if subscription.marker.upgrade().is_some() {
+                    live = true;
+                    subscription.handle(adapter, event);
+                }
+            }
+            if let Some(previous) = chain.borrow().as_ref() {
+                previous(adapter, event, result);
+            }
+            if !live {
+                slint::Timer::single_shot(std::time::Duration::ZERO, clear_unused_event_hook);
+            }
+        },
+    )));
+    match result {
+        Ok(hook) => {
+            previous.replace(hook);
+            EVENT_HOOK_CHAIN.with(|chain| chain.replace(Some(previous)));
+        }
+        Err(_) => {
+            EVENT_HOOK.with(|installed| installed.set(false));
+        }
+    }
+}
+
+fn initialize_events(logic: &EventLogic<'_>, window: WindowGetter) {
+    use i_slint_core::accessibility::AccessibleStringProperty;
+    use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
+    let sequence = std::rc::Rc::new(std::cell::Cell::new(0i32));
+    logic.on_allocate(move || {
+        let id = sequence.get().wrapping_add(1).max(1);
+        sequence.set(id);
+        id
+    });
+    let timers = std::rc::Rc::new(std::cell::RefCell::new(std::collections::HashMap::<
+        (i32, u8),
+        (i_slint_core::item_tree::ItemWeak, std::rc::Rc<slint::Timer>),
+    >::new()));
+    let cancel_timers = timers.clone();
+    logic.on_cancel(move |id, kind| {
+        if let Some((_, timer)) = cancel_timers.borrow().get(&(id, kind as u8)) {
+            timer.stop();
+        }
+    });
+    let schedule_window = window.clone();
+    let schedule_logic = logic.as_weak();
+    logic.on_schedule(move |id, kind, delay| {
+        if !matches!(
+            kind,
+            SwagEventKind::Debounce | SwagEventKind::MotionStart | SwagEventKind::MotionFinish
+        ) {
+            return;
+        }
+        let existing = timers.borrow().get(&(id, kind as u8)).cloned();
+        let marker = existing
+            .as_ref()
+            .and_then(|(marker, _)| marker.upgrade())
+            .or_else(|| find_event_marker(&schedule_window, id));
+        let Some(marker) = marker else { return };
+        let duration = std::time::Duration::from_millis(delay.max(0) as u64);
+        if let Some((_, timer)) = existing {
+            timer.set_interval(duration);
+            timer.restart();
+        } else {
+            timers
+                .borrow_mut()
+                .retain(|_, (marker, _)| marker.upgrade().is_some());
+            let timer = std::rc::Rc::new(slint::Timer::default());
+            let marker = marker.downgrade();
+            let callback_marker = marker.clone();
+            let logic = schedule_logic.clone();
+            timer.start(slint::TimerMode::SingleShot, duration, move || {
+                if let (Some(logic), Some(marker)) = (logic.upgrade(), callback_marker.upgrade()) {
+                    logic.set_kind(kind);
+                    if let Some(touch) = marker.downcast::<i_slint_core::items::TouchArea>() {
+                        touch.as_pin_ref().clicked.call(&());
+                    }
+                }
+            });
+            timers
+                .borrow_mut()
+                .insert((id, kind as u8), (marker, timer));
+        }
+    });
+    let subscriptions = std::rc::Rc::new(std::cell::RefCell::new(std::collections::HashMap::<
+        i32,
+        std::rc::Rc<EventSubscription>,
+    >::new()));
+    let pending = std::rc::Rc::new(std::cell::Cell::new(false));
+    let requests = std::rc::Rc::new(std::cell::RefCell::new(std::collections::HashMap::<
+        i32,
+        SwagEventOptions,
+    >::new()));
+    let weak_logic = logic.as_weak();
+    let refresh_subscriptions = subscriptions.clone();
+    logic.on_refresh(move |id| {
+        if let Some(subscription) = refresh_subscriptions.borrow().get(&id).cloned() {
+            subscription.trackers.borrow_mut().clear();
+            subscription.observe();
+        }
+    });
+    logic.on_configure(move |id, options| {
+        if !event_options_enabled(&options) {
+            requests.borrow_mut().remove(&id);
+            subscriptions.borrow_mut().remove(&id);
+            if EVENT_HOOK.with(|installed| installed.get()) {
+                slint::Timer::single_shot(std::time::Duration::ZERO, clear_unused_event_hook);
+            }
+            return;
+        }
+        requests.borrow_mut().insert(id, options);
+        if pending.replace(true) {
+            return;
+        }
+        let (subscriptions, requests, pending, weak_logic, window) = (
+            subscriptions.clone(),
+            requests.clone(),
+            pending.clone(),
+            weak_logic.clone(),
+            window.clone(),
+        );
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            pending.set(false);
+            let Some(adapter) = window() else { return };
+            let window = i_slint_core::window::WindowInner::from_pub(adapter.window());
+            let Some(tree) = window.try_component() else {
+                return;
+            };
+            subscriptions
+                .borrow_mut()
+                .retain(|_, subscription| subscription.marker.upgrade().is_some());
+            let mut markers = std::collections::HashMap::new();
+            for tree in std::iter::once(tree).chain(
+                window
+                    .active_popups()
+                    .iter()
+                    .map(|popup| popup.component.clone()),
+            ) {
+                ItemRc::new_root(tree).visit_descendants::<()>(|item| {
+                    if let Some(id) = item
+                        .accessible_string_property(AccessibleStringProperty::Id)
+                        .and_then(|id| {
+                            id.strip_prefix("swag-events-")
+                                .and_then(|id| id.parse::<i32>().ok())
+                        })
+                    {
+                        markers.insert(id, item.clone());
+                    }
+                    std::ops::ControlFlow::Continue(())
+                });
+            }
+            let requests = std::mem::take(&mut *requests.borrow_mut());
+            for (id, options) in requests {
+                subscriptions.borrow_mut().remove(&id);
+                if !event_options_enabled(&options) {
+                    continue;
+                }
+                let Some(marker) = markers.remove(&id) else {
+                    continue;
+                };
+                let Some(root) = marker.parent_item(ParentItemTraversalMode::StopAtPopups) else {
+                    continue;
+                };
+                let weak_marker = marker.downgrade();
+                let emit_marker = weak_marker.clone();
+                let emit_logic = weak_logic.clone();
+                let subscription = std::rc::Rc::new(EventSubscription {
+                    marker: weak_marker,
+                    root: root.downgrade(),
+                    options,
+                    emit: std::rc::Rc::new(move |message| {
+                        let (Some(logic), Some(marker)) =
+                            (emit_logic.upgrade(), emit_marker.upgrade())
+                        else {
+                            return;
+                        };
+                        logic.set_kind(message.kind);
+                        logic.set_pointer(message.pointer);
+                        logic.set_selection(message.selection);
+                        logic.set_key(message.key);
+                        logic.set_value(message.value);
+                        logic.set_source(message.source);
+                        logic.set_state(message.state);
+                        if let Some(touch) = marker.downcast::<i_slint_core::items::TouchArea>() {
+                            touch.as_pin_ref().clicked.call(&());
+                        }
+                    }),
+                    pointer: Default::default(),
+                    trackers: Default::default(),
+                    lazy_fired: Default::default(),
+                    screen_state: Default::default(),
+                    lazy_state: Default::default(),
+                });
+                subscription.observe();
+                if subscription.options.pointer
+                    || subscription.options.clicks
+                    || subscription.options.moving
+                    || subscription.options.tracking
+                    || subscription.options.keys
+                {
+                    register_event_hook(&subscription);
+                }
+                subscriptions.borrow_mut().insert(id, subscription);
+            }
+            clear_unused_event_hook();
+        });
+    });
+}
+
+impl SwagFormData {
+    pub fn field(&self, name: &str) -> Option<SwagFormValue> {
+        self.fields.iter().find(|field| field.name == name)
+    }
+}
+
+fn initialize_forms(logic: &FormLogic<'_>, window: WindowGetter) {
+    use i_slint_core::accessibility::AccessibleStringProperty;
+    use i_slint_core::item_tree::{ItemRc, ItemWeak, ParentItemTraversalMode};
+    let sequence = std::cell::Cell::new(0i32);
+    logic.on_allocate(move || {
+        let id = sequence.get().wrapping_add(1).max(1);
+        sequence.set(id);
+        id
+    });
+    let captures = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Vec<SwagFormValue>>::new()));
+    let capture_values = captures.clone();
+    logic.on_capture(move |mut field| {
+        if !field.name.is_empty() && field.values.row_count() > 0 {
+            field.values = widget_model(field.values.iter().collect());
+        }
+        if let Some(values) = capture_values.borrow_mut().last_mut() {
+            values.push(field);
+        }
+    });
+    let roots = std::cell::RefCell::new(std::collections::HashMap::<i32, ItemWeak>::new());
+    logic.on_collect(move |id, name, include_disabled| {
+        let cached = roots.borrow().get(&id).and_then(ItemWeak::upgrade);
+        let root = cached.or_else(|| {
+            let adapter = window()?;
+            let window = i_slint_core::window::WindowInner::from_pub(adapter.window());
+            let tree = window.try_component()?;
+            let expected = format!("swag-form-root-{id}");
+            let trees: Vec<_> = std::iter::once(tree)
+                .chain(
+                    window
+                        .active_popups()
+                        .iter()
+                        .map(|popup| popup.component.clone()),
+                )
+                .collect();
+            for tree in trees {
+                if let Some(root) = ItemRc::new_root(tree).visit_descendants(|item| {
+                    if item
+                        .accessible_string_property(AccessibleStringProperty::Id)
+                        .is_some_and(|value| value == expected)
+                    {
+                        std::ops::ControlFlow::Break(item.clone())
+                    } else {
+                        std::ops::ControlFlow::Continue(())
+                    }
+                }) {
+                    roots
+                        .borrow_mut()
+                        .retain(|_, item| item.upgrade().is_some());
+                    roots.borrow_mut().insert(id, root.downgrade());
+                    return Some(root);
+                }
+            }
+            None
+        });
+        let Some(root) = root else {
+            return SwagFormData {
+                name,
+                fields: Default::default(),
+            };
+        };
+        let mut fields = Vec::new();
+        root.visit_descendants::<()>(|item| {
+            if item
+                .accessible_string_property(AccessibleStringProperty::Id)
+                .as_deref()
+                != Some("swag-form-field")
+            {
+                return std::ops::ControlFlow::Continue(());
+            }
+            let mut parent = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+            while let Some(ancestor) = parent {
+                if ancestor
+                    .accessible_string_property(AccessibleStringProperty::Id)
+                    .is_some_and(|id| id.starts_with("swag-form-root-"))
+                {
+                    if ancestor == root {
+                        fields.push(item.downgrade());
+                    }
+                    break;
+                }
+                parent = ancestor.parent_item(ParentItemTraversalMode::StopAtPopups);
+            }
+            std::ops::ControlFlow::Continue(())
+        });
+        captures.borrow_mut().push(Vec::with_capacity(fields.len()));
+        for field in fields {
+            if let Some(field) = field
+                .upgrade()
+                .and_then(|field| field.downcast::<i_slint_core::items::TouchArea>())
+            {
+                field.as_pin_ref().clicked.call(&());
+            }
+        }
+        let fields = captures
+            .borrow_mut()
+            .pop()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|field| !field.name.is_empty() && (include_disabled || field.enabled))
+            .collect();
+        SwagFormData {
+            name,
+            fields: widget_model(fields),
+        }
+    });
 }
 
 fn widget_model<T: Clone + 'static>(values: Vec<T>) -> slint::ModelRc<T> {
@@ -72,14 +1122,19 @@ fn next_selectable(
 }
 
 fn table_order(rows: &slint::ModelRc<SwagTableRow>, column: i32, ascending: bool) -> Vec<i32> {
+    rows.model_tracker().track_row_count_changes();
     let mut order: Vec<i32> = (0..rows.row_count() as i32).collect();
     if column < 0 {
         return order;
     }
-    let values: Vec<(Option<f64>, String)> = rows
-        .iter()
-        .map(|row| {
-            let text = row.cells.row_data(column as usize).unwrap_or_default();
+    let values: Vec<(Option<f64>, String)> = (0..rows.row_count())
+        .map(|index| {
+            let row = rows.row_data_tracked(index).unwrap_or_default();
+            row.cells.model_tracker().track_row_count_changes();
+            let text = row
+                .cells
+                .row_data_tracked(column as usize)
+                .unwrap_or_default();
             let number = text
                 .trim()
                 .parse::<f64>()
@@ -291,6 +1346,175 @@ fn initialize_widgets(logic: &WidgetLogic<'_>, window: WindowGetter) {
             }
         });
     });
+    struct TooltipAnchor {
+        item: i_slint_core::item_tree::ItemWeak,
+        _tracker: i_slint_core::properties::ChangeTracker,
+        timer: std::rc::Rc<slint::Timer>,
+        config: String,
+        shown: std::rc::Rc<std::cell::Cell<bool>>,
+    }
+    let tooltip_window = window.clone();
+    let anchor_pending = std::rc::Rc::new(std::cell::Cell::new(false));
+    let anchor_trackers = std::rc::Rc::new(std::cell::RefCell::new(Vec::<TooltipAnchor>::new()));
+    logic.on_prepare_tooltip_anchors(move || {
+        if anchor_pending.replace(true) {
+            return;
+        }
+        let (pending, trackers, window) = (
+            anchor_pending.clone(),
+            anchor_trackers.clone(),
+            tooltip_window.clone(),
+        );
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            use i_slint_core::accessibility::AccessibleStringProperty;
+            use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
+            use i_slint_core::items::TooltipArea;
+            pending.set(false);
+            let Some(adapter) = window() else { return };
+            let window = i_slint_core::window::WindowInner::from_pub(adapter.window());
+            let Some(tree) = window.try_component() else {
+                return;
+            };
+            trackers
+                .borrow_mut()
+                .retain(|anchor| anchor.item.upgrade().is_some());
+            let trees: Vec<_> = std::iter::once(tree)
+                .chain(
+                    window
+                        .active_popups()
+                        .iter()
+                        .map(|popup| popup.component.clone()),
+                )
+                .collect();
+            for tree in trees {
+                ItemRc::new_root(tree).visit_descendants::<()>(|item| {
+                    if item.downcast::<TooltipArea>().is_none() {
+                        return std::ops::ControlFlow::Continue(());
+                    }
+                    let mut parent = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+                    while let Some(ancestor) = parent {
+                        let id = ancestor
+                            .accessible_string_property(AccessibleStringProperty::Id)
+                            .unwrap_or_default();
+                        if let Some(config) = id.strip_prefix("swag-tooltip-anchor:") {
+                            let Some((delay, mode)) = config.split_once(':') else {
+                                break;
+                            };
+                            let delay = delay
+                                .parse::<f64>()
+                                .unwrap_or(500.0)
+                                .clamp(0.0, 86_400_000.0)
+                                as u64;
+                            let freeze = mode == "freeze";
+                            let mut trackers = trackers.borrow_mut();
+                            let shown = if let Some(index) = trackers
+                                .iter()
+                                .position(|anchor| anchor.item == item.downgrade())
+                            {
+                                if trackers[index].config == config {
+                                    break;
+                                }
+                                let previous = trackers.remove(index);
+                                previous.timer.stop();
+                                previous.shown
+                            } else {
+                                std::rc::Rc::new(std::cell::Cell::new(false))
+                            };
+                            let timer = std::rc::Rc::new(slint::Timer::default());
+                            let hovered = std::rc::Rc::new(std::cell::Cell::new(false));
+                            let tracker = i_slint_core::properties::ChangeTracker::default();
+                            tracker.init_delayed(
+                                (
+                                    item.downgrade(),
+                                    timer.clone(),
+                                    shown.clone(),
+                                    hovered,
+                                    std::cell::Cell::new(true),
+                                ),
+                                |(item, _, _, _, _)| {
+                                    let item = item.upgrade()?;
+                                    let area = item.downcast::<TooltipArea>()?;
+                                    let area = area.as_pin_ref();
+                                    Some((area.has_hover(), area.mouse_x(), area.mouse_y()))
+                                },
+                                move |(item, timer, shown, previous_hover, initializing),
+                                      position| {
+                                    use i_slint_core::input::MouseEvent;
+                                    use i_slint_core::items::Item;
+                                    let (Some(item), Some((hovered, _, _))) =
+                                        (item.upgrade(), position)
+                                    else {
+                                        return;
+                                    };
+                                    let Some(area) = item.downcast::<TooltipArea>() else {
+                                        return;
+                                    };
+                                    let area = area.as_pin_ref();
+                                    let previous = previous_hover.replace(*hovered);
+                                    let initial = initializing.replace(false);
+                                    if !hovered {
+                                        timer.stop();
+                                        if shown.replace(false) {
+                                            area.hide.call(&());
+                                        }
+                                        return;
+                                    }
+                                    let Some(adapter) = item.window_adapter() else {
+                                        return;
+                                    };
+                                    area.input_event(
+                                        &MouseEvent::Exit,
+                                        &adapter,
+                                        &item,
+                                        &mut Default::default(),
+                                    );
+                                    area.has_hover.set(true);
+                                    if (initial && shown.get()) || (!freeze && previous) {
+                                        return;
+                                    }
+                                    timer.stop();
+                                    if shown.replace(false) {
+                                        area.hide.call(&());
+                                    }
+                                    let (item, shown) = (item.downgrade(), shown.clone());
+                                    let show = move || {
+                                        if let Some(area) = item
+                                            .upgrade()
+                                            .and_then(|item| item.downcast::<TooltipArea>())
+                                        {
+                                            if area.as_pin_ref().has_hover() {
+                                                area.as_pin_ref().show.call(&());
+                                                shown.set(true);
+                                            }
+                                        }
+                                    };
+                                    if delay == 0 {
+                                        show();
+                                    } else {
+                                        timer.start(
+                                            slint::TimerMode::SingleShot,
+                                            std::time::Duration::from_millis(delay),
+                                            show,
+                                        );
+                                    }
+                                },
+                            );
+                            trackers.push(TooltipAnchor {
+                                item: item.downgrade(),
+                                _tracker: tracker,
+                                timer,
+                                config: config.to_string(),
+                                shown,
+                            });
+                            break;
+                        }
+                        parent = ancestor.parent_item(ParentItemTraversalMode::StopAtPopups);
+                    }
+                    std::ops::ControlFlow::Continue(())
+                });
+            }
+        });
+    });
     let pending = std::rc::Rc::new(std::cell::Cell::new(false));
     let tooltip_trackers = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(
         i_slint_core::item_tree::ItemWeak,
@@ -335,6 +1559,18 @@ fn initialize_widgets(logic: &WidgetLogic<'_>, window: WindowGetter) {
                         {
                             content.replace(item.downgrade());
                         } else if anchor.upgrade().is_some_and(|item| {
+                            let mut parent =
+                                item.parent_item(ParentItemTraversalMode::StopAtPopups);
+                            while let Some(ancestor) = parent {
+                                if ancestor
+                                    .accessible_string_property(AccessibleStringProperty::Id)
+                                    .is_some_and(|id| id.starts_with("swag-tooltip-anchor:"))
+                                {
+                                    return false;
+                                }
+                                parent =
+                                    ancestor.parent_item(ParentItemTraversalMode::StopAtPopups);
+                            }
                             item.downcast::<i_slint_core::items::TooltipArea>()
                                 .is_some()
                         }) {
@@ -1672,6 +2908,73 @@ mod tests {
         );
         assert_eq!(table_order(&mixed, 0, true), vec![0, 1, 2, 3, 4, 5]);
         assert_eq!(table_order(&mixed, 0, false), vec![5, 3, 4, 2, 1, 0]);
+    }
+
+    #[test]
+    fn table_sorting_tracks_insertions_rows_and_nested_cell_models() {
+        use super::{SwagTableRow, table_order, widget_model};
+        use slint::{Model, ModelRc, VecModel};
+        use std::rc::Rc;
+        let cells = Rc::new(VecModel::from(vec!["First".into(), "10".into()]));
+        let rows = Rc::new(VecModel::from(vec![
+            SwagTableRow {
+                id: "first".into(),
+                cells: cells.clone().into(),
+            },
+            SwagTableRow {
+                id: "second".into(),
+                cells: widget_model(vec!["Second".into(), "20".into()]),
+            },
+        ]));
+        let model: ModelRc<_> = rows.clone().into();
+        let tracker = Box::pin(i_slint_core::properties::PropertyTracker::<false>::default());
+        assert_eq!(
+            tracker.as_ref().evaluate(|| table_order(&model, 1, true)),
+            vec![0, 1]
+        );
+        assert!(!tracker.is_dirty());
+        cells.set_row_data(0, "Renamed".into());
+        assert!(!tracker.is_dirty());
+        cells.set_row_data(1, "30".into());
+        assert!(tracker.is_dirty());
+        assert_eq!(
+            tracker.as_ref().evaluate(|| table_order(&model, 1, true)),
+            vec![1, 0]
+        );
+        rows.push(SwagTableRow {
+            id: "third".into(),
+            cells: widget_model(vec!["Third".into(), "5".into()]),
+        });
+        assert!(tracker.is_dirty());
+        assert_eq!(
+            tracker.as_ref().evaluate(|| table_order(&model, 1, true)),
+            vec![2, 1, 0]
+        );
+        rows.set_row_data(
+            0,
+            SwagTableRow {
+                id: "first".into(),
+                cells: widget_model(vec!["First".into(), "1".into()]),
+            },
+        );
+        assert!(tracker.is_dirty());
+        assert_eq!(
+            tracker.as_ref().evaluate(|| table_order(&model, 1, true)),
+            vec![0, 2, 1]
+        );
+        rows.remove(1);
+        assert!(tracker.is_dirty());
+        assert_eq!(
+            tracker.as_ref().evaluate(|| table_order(&model, 1, true)),
+            vec![0, 1]
+        );
+        tracker.as_ref().evaluate(|| table_order(&model, -1, true));
+        rows.push(SwagTableRow::default());
+        assert!(tracker.is_dirty());
+        assert_eq!(
+            tracker.as_ref().evaluate(|| table_order(&model, -1, true)),
+            vec![0, 1, 2]
+        );
     }
 
     #[test]

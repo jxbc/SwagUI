@@ -277,6 +277,10 @@ fn main() {
         .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
     slint_build::compile_with_config("ui/widget-probe.slint", config.clone())
         .expect("Failed to compile widget checks");
+    slint_build::compile_with_config("ui/event-probe.slint", config.clone())
+        .expect("Failed to compile event checks");
+    slint_build::compile_with_config("ui/form-probe.slint", config.clone())
+        .expect("Failed to compile form checks");
     slint_build::compile_with_config("ui/app-window.slint", config)
         .expect("Failed to compile component gallery");
 }

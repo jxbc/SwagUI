@@ -1,0 +1,110 @@
+import { SwagTheme, SwagButton, SwagInput, Animate, SwagEvents, SwagPointer, SwagSelection } from "@swagui";
+import { ScrollView } from "std-widgets.slint";
+
+export component EventProbe inherits Window {
+    width: 640px; height: 480px;
+    background: SwagTheme.background;
+    in-out property <bool> observing: true;
+    in-out property <bool> moving-enabled: true;
+    in-out property <bool> global-keys: false;
+    in-out property <bool> overlaid: false;
+    in-out property <duration> debounce-delay: 200ms;
+    in-out property <bool> auto-debounce: false;
+    in-out property <bool> lazy-once: false;
+    in-out property <bool> motion-active: false;
+    in-out property <int> clicks;
+    in-out property <int> doubles;
+    in-out property <int> triples;
+    in-out property <int> triple-alias;
+    in-out property <int> moves;
+    in-out property <int> move-alias;
+    in-out property <int> tracks;
+    in-out property <int> starts;
+    in-out property <int> ends;
+    in-out property <int> cancels;
+    in-out property <int> keys;
+    in-out property <int> changes;
+    in-out property <int> selections;
+    in-out property <int> debounces;
+    in-out property <int> actions;
+    in-out property <int> screen-events;
+    in-out property <int> lazy-events;
+    in-out property <int> finishes;
+    in-out property <SwagPointer> last-pointer;
+    in-out property <SwagSelection> last-selection;
+    in-out property <string> last-change;
+    in-out property <string> last-key;
+    out property <bool> hovering: events.has-hover;
+    out property <bool> focused: events.has-focus;
+    out property <bool> pressed: events.pressed;
+    out property <bool> on-screen: watched.on-screen;
+    out property <bool> on-lazy-screen: watched.on-lazy-screen;
+    out property <float> progress: motion.progress;
+    out property <bool> motion-hovered: motion.has-hover;
+    in-out property <length> scroll-y <=> scroll.content-y;
+    in-out property <duration> tooltip-delay: 500ms;
+    in-out property <bool> tooltip-freeze: true;
+    public function select(anchor: int, cursor: int) { input.set-selection(anchor, cursor); }
+    public function set-text(value: string) { input.text = value; }
+    public function submit() { events.submit(); }
+    public function cancel-debounce() { events.cancel-debounce(); }
+    public function play() { motion.play(); }
+    public function stop() { motion.stop(); }
+    public function reverse() { motion.reverse(); }
+    events := SwagEvents {
+        x: 20px; y: 20px; width: 280px; height: 150px;
+        enabled: root.observing;
+        pointer-enabled: true; clicks-enabled: true; tracking-enabled: true;
+        move-enabled: root.moving-enabled; keycap-enabled: true;
+        keycap-global: root.global-keys;
+        change-enabled: true; selection-enabled: true; focus-enabled: true;
+        debounce-delay: root.debounce-delay;
+        debounce-enabled: root.auto-debounce;
+        clicked => { root.clicks += 1; }
+        doubleClick => { root.doubles += 1; }
+        tripleClick => { root.triples += 1; }
+        trippleClick => { root.triple-alias += 1; }
+        move => { root.moves += 1; }
+        moving => { root.move-alias += 1; }
+        tracking(p) => { root.tracks += 1; root.last-pointer = p; }
+        tracking-started(p) => { root.starts += 1; root.last-pointer = p; }
+        tracking-ended(p) => { root.ends += 1; root.last-pointer = p; }
+        tracking-cancelled(p) => { root.cancels += 1; root.last-pointer = p; }
+        keycap(event) => { root.keys += 1; root.last-key = event.text; }
+        change(value) => { root.changes += 1; root.last-change = value; }
+        selection(value) => { root.selections += 1; root.last-selection = value; }
+        debounce => { root.debounces += 1; }
+        input := SwagInput { x: 0px; y: 0px; width: 280px; text: "Привет 🌍"; input-id: "title"; api-help: false; }
+        SwagButton { x: 0px; y: 80px; width: 280px; text: "Save"; api-help: false; clicked => { root.actions += 1; } }
+    }
+    scroll := ScrollView {
+        x: 340px; y: 20px; width: 280px; height: 150px;
+        content-width: self.visible-width; content-height: 500px;
+        watched := SwagEvents {
+            x: 0px; y: 250px; width: 220px; height: 40px;
+            screen-enabled: root.observing; lazy-screen-enabled: root.observing;
+            lazy-margin: 50px; lazy-once: root.lazy-once;
+            onScreen => { root.screen-events += 1; }
+            onLazyScreen => { root.lazy-events += 1; }
+            Rectangle { background: SwagTheme.accent; }
+        }
+    }
+    motion := Animate {
+        x: 20px; y: 220px; width: 280px; height: 48px;
+        pointer-enabled: root.observing;
+        active: root.motion-active; duration: 100ms; easing: linear;
+        finished => { root.finishes += 1; }
+        SwagButton { text: "Animated"; api-help: false; }
+    }
+    SwagButton {
+        x: 340px; y: 220px; width: 200px; text: "Tooltip";
+        api-help: false; tooltip: "Tooltip delay";
+        tooltip-delay: root.tooltip-delay; freeze-show-on-move: root.tooltip-freeze;
+    }
+    if root.overlaid: Rectangle {
+        x: 20px; y: 100px; width: 280px; height: 48px;
+        background: SwagTheme.surface;
+        TouchArea { }
+    }
+}
+

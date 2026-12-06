@@ -1,0 +1,80 @@
+import { SwagTheme, SwagRow, SwagGrid, SwagCell, SwagButton, SwagInput, SwagNumberInput, SwagCheckBox, switcher, SwagMultiSelect, SwagRadioGroup, SwagMaskedInput, SwagSlider, SwagFileButton, SwagDatePicker, SwagTimePicker, SwagKeyCodeInput, FormData, FormField, SwagFormData } from "@swagui";
+
+export component FormProbe inherits Window {
+    width: 760px; height: 700px;
+    background: SwagTheme.background;
+    in-out property <bool> include-disabled: true;
+    in-out property <[string]> files: ["C:/one.txt", "C:/two.txt"];
+    out property <length> cancel-center: cancel.absolute-position.y + cancel.height / 2;
+    out property <length> open-center: open.absolute-position.y + open.height / 2;
+    out property <length> action-gap: open.absolute-position.x - cancel.absolute-position.x - cancel.width;
+    out property <length> small-center: small-control.absolute-position.y + small-control.height / 2;
+    out property <length> regular-center: regular.absolute-position.y + regular.height / 2;
+    out property <length> grid-center: aligned-grid.absolute-position.y + aligned-grid.height / 2;
+    out property <length> small-horizontal-center: small-control.absolute-position.x + small-control.width / 2;
+    out property <length> small-cell-center: small-cell.absolute-position.x + small-cell.width / 2;
+    out property <length> regular-horizontal-center: regular.absolute-position.x + regular.width / 2;
+    out property <length> regular-cell-center: regular-cell.absolute-position.x + regular-cell.width / 2;
+    out property <length> host-height: host.height;
+    out property <length> unnamed-height: unnamed.height;
+    public function collect() -> SwagFormData { return form.collect(); }
+    public function collect-nested() -> SwagFormData { return nested.collect(); }
+    public function edit() { host.text = "changed.example"; proxy.checked = true; port.value = 8080; }
+
+    SwagRow {
+        x: 20px; y: 16px; width: 720px; height: 64px;
+        alignment: end;
+        cancel := SwagButton { text: "Cancel"; kind: ghost; api-help: false; }
+        open := SwagButton { text: "Open file"; kind: blue; api-help: false; }
+    }
+    aligned-grid := SwagGrid {
+        x: 20px; y: 96px; width: 720px; height: 64px;
+        Row {
+            small-cell := SwagCell { small-control := SwagButton { text: "Small"; size: small; api-help: false; } }
+            regular-cell := SwagCell { regular := SwagButton { text: "Regular"; api-help: false; } }
+        }
+    }
+    form := FormData {
+        x: 20px; y: 184px; width: 720px; height: 496px;
+        name: "connection";
+        include-disabled: root.include-disabled;
+        SwagGrid {
+            gap: 8px;
+            Row {
+                host := SwagInput { name: "host"; text: "example.org"; api-help: false; }
+                unnamed := SwagInput { text: "Ignored"; api-help: false; }
+            }
+            Row {
+                SwagCheckBox { name: "verify"; text: "Verify"; checked: true; api-help: false; }
+                proxy := switcher { name: "proxy"; text: "Proxy"; api-help: false; }
+            }
+            Row {
+                SwagMultiSelect { name: "protocols"; options: ["HTTP", "SOCKS"]; selected-indices: [0, 1]; api-help: false; }
+                SwagRadioGroup { name: "family"; options: ["IPv4", "IPv6"]; current-index: 1; api-help: false; }
+            }
+            Row {
+                SwagMaskedInput { name: "phone"; mask: "XXX-XXX"; value: "123456"; api-help: false; }
+                SwagInput { name: "disabled"; text: "Held"; enabled: false; api-help: false; }
+            }
+            Row {
+                SwagSlider { name: "volume"; value: 25; api-help: false; }
+                SwagFileButton { name: "files"; files: root.files; api-help: false; }
+            }
+            Row {
+                SwagDatePicker { name: "date"; value: { year: 2026, month: 12, day: 6 }; api-help: false; }
+                SwagTimePicker { name: "time"; value: { hour: 13, minute: 7 }; api-help: false; }
+            }
+            Row {
+                SwagKeyCodeInput { name: "code"; count: 3; api-help: false; }
+                port := SwagNumberInput { name: "port"; value: 443; maximum: 65535; api-help: false; }
+            }
+            Row {
+                nested := FormData {
+                    name: "nested";
+                    SwagInput { name: "nested-only"; text: "Separate"; api-help: false; }
+                }
+            }
+        }
+        FormField { name: "custom"; value: "42"; }
+    }
+}

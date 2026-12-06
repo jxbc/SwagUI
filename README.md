@@ -60,6 +60,9 @@ export component ProjectForm inherits VerticalLayout {
 | [Data views](#lists) | Virtualized lists, sortable tables, TreeView |
 | [Date and time](#date-and-time) | Calendar and time pickers |
 | [Theme](#theme-configuration) | Runtime colors, accent, light/dark mode, typography, radii |
+| [Animations and events](#independent-animations-and-events) | Optional observers, custom motion, pointer tracking, selection and viewport events |
+| [Layouts](#aligned-layouts) | Centered action rows, shared grid tracks and centered cells |
+| [Form data](#form-data) | Named control values collected in one snapshot |
 | [MynaUI icons](#mynaui-icons) | 2622 icons with a searchable gallery |
 
 ## Contents
@@ -110,6 +113,9 @@ export component ProjectForm inherits VerticalLayout {
 - [TreeView](#treeview)
 - [Date and time](#date-and-time)
 - [Theme configuration](#theme-configuration)
+- [Independent animations and events](#independent-animations-and-events)
+- [Aligned layouts](#aligned-layouts)
+- [Form data](#form-data)
 - [Checks](#checks)
 - [Resources and licenses](#resources-and-licenses)
 
@@ -1423,7 +1429,9 @@ export component Upload inherits VerticalLayout {
 
 Hover gallery examples to see the component name, import, key parameters, events, and methods. API hints include inherited members. Set `api-help: false` to hide a component's API hint, or `api-name` to describe the component opened by a trigger.
 
-`freeze-show-on-move` defaults to `true`: moving within the same element hides the tooltip and restarts its hover delay. Set it to `false` to keep a visible tooltip open while moving. Configure it globally with `SwagTheme.freeze-show-on-move`, or override it on `SwagTooltip`, `SwagApiHint`, and `SwagButton`.
+`SwagTheme.tooltip-delay` defaults to 500ms. Override `SwagButton.tooltip-delay` or `SwagApiHint.delay`; 0ms shows immediately. `freeze-show-on-move` defaults to `true`: movement hides the tooltip and restarts the delay. Set it to `false` on the host to show after the delay even while moving. Configure the policy globally with `SwagTheme.freeze-show-on-move`.
+
+For a simple tooltip on any element, add `SwagTooltipArea { text: "Connected"; delay: 500ms; }` inside it. This host configures timing before the popup is created. `SwagTooltip` remains the visual content for custom native `Tooltip` layouts.
 
 Set `tooltip` on `SwagButton`, including icon and file buttons:
 
@@ -1591,7 +1599,9 @@ export component Projects inherits VerticalLayout {
 
 Click a header to sort. Numbers sort numerically before text; text is case-insensitive. Selection indices still refer to the original model after sorting. Set `sort-locally: false` to handle ordering in the application.
 
-Events: `selected(index, id)`, `activated(index, id)`, `sort-changed(column, ascending)`. Methods: `choose(index)`, `sort-by(column, ascending)`. Up/Down and Home/End navigate visible order; Enter activates the selected row.
+Events: `selected(index, id)`, `activated(index, id)`, `sort-changed(column, ascending)`, `row-right-clicked(index, id, position)`. The right-click event fires on right press, reports the source row and table-local position, and preserves the current selection. `row-order` exposes the displayed source indices. Methods: `choose(index)`, `sort-by(column, ascending)`. Up/Down and Home/End navigate visible order; Enter activates the selected row.
+
+The table tracks row additions/removals, replaced rows and changes inside the sorted column's cell model. Mutate `VecModel` with its notifying methods, or emit the corresponding notifications from a custom model; the rows model does not need to be reassigned.
 
 ```slint
 import { SwagTable } from "@swagui";
@@ -1680,6 +1690,105 @@ let theme = window.global::<swag_ui::SwagTheme>();
 theme.set_light(true);
 theme.set_accent(slint::Color::from_rgb_u8(136, 100, 238));
 ```
+
+## Aligned layouts
+
+`SwagRow` aligns mixed-height controls vertically by their centers. It defaults to 12px spacing and content-sized children. Use inherited `alignment` to position the group:
+
+```slint
+import { SwagRow, SwagButton } from "@swagui";
+
+export component Actions inherits SwagRow {
+    alignment: end;
+    SwagButton { text: "Cancel"; kind: ghost; }
+    SwagButton { text: "Open file"; kind: blue; }
+}
+```
+
+`SwagGrid` shares column tracks between `Row` elements. Wrap a grid item in `SwagCell` to center it within its cell, including controls with different fixed heights. `SwagGrid.gap` and `SwagRow.gap` default to 12px. The layouts add no background or border.
+
+```slint
+import { SwagGrid, SwagCell, SwagButton } from "@swagui";
+
+export component Controls inherits SwagGrid {
+    Row {
+        SwagCell { SwagButton { text: "Small"; size: small; } }
+        SwagCell { SwagButton { text: "Regular"; } }
+    }
+}
+```
+
+## Form data
+
+Wrap a form in `FormData` and give controls a `name`. `collect()` returns a fresh `SwagFormData` snapshot; `submit()` also emits `submitted(data)`. The `data` property holds the last collected snapshot. Collection adds no visual styling or polling.
+
+```slint
+import { FormData, SwagFormData, SwagInput, switcher, SwagButton } from "@swagui";
+
+export component Preferences inherits Rectangle {
+    callback saved(SwagFormData);
+    form := FormData {
+        name: "connection";
+        VerticalLayout {
+            spacing: 12px;
+            SwagInput { name: "host"; label: "Host"; }
+            switcher { name: "proxy"; text: "Proxy"; }
+            SwagButton { text: "Save"; clicked => { form.submit(); } }
+        }
+        submitted(data) => { root.saved(data); }
+    }
+}
+```
+
+The result contains the form's `name` and a `fields` model. Each `SwagFormValue` has `name`, `kind`, string `value`, typed `checked`/`number`/`values`, and `enabled`. Use the payload matching its kind: `checked` for booleans, `number` for numeric controls, `values` for multiple selections and files. Masked input returns its unformatted value; date/time values use `YYYY-MM-DD` and `HH:MM`.
+
+Named inputs, textarea, passwords, masked/code inputs, checkboxes, radio groups, switchers, selects, sliders, numeric controls, date/time pickers, file controls and chips participate automatically. `SwagInput.input-id` is also accepted as a field name. Empty names are omitted. Disabled fields are included by default; set `include-disabled: false` to exclude them. Nested `FormData` containers collect separately. Repeated names remain separate records.
+
+In Rust, use `data.field("host")` to retrieve the first matching field. For a custom control, place a nonvisual `FormField { name: "custom"; value: custom.value; }` inside its rectangle or directly inside `FormData`, beside its layout.
+
+## Independent animations and events
+
+`Animate` wraps any component or layout with independent opacity, translation, scale and rotation. `active` animates between `from` and `to`; `play()`, `reverse()` and `stop()` provide imperative control. Set `duration`, `easing` and optional `delay`, or use `progress` to drive custom properties. Built-in component transitions can be disabled with `animated: false`. Button hover, focus and press effects have separate switches, and inputs expose hover/focus switches and local color overrides.
+
+```slint
+import { Animate, SwagButton } from "@swagui";
+
+export component Action inherits Rectangle {
+    width: 180px; height: 48px;
+    effect := Animate {
+        pointer-enabled: true;
+        active: self.has-hover;
+        from: { opacity: 1, x: 0px, y: 0px, scale-x: 1, scale-y: 1, rotation: 0deg };
+        to: { opacity: 1, x: 0px, y: -3px, scale-x: 1, scale-y: 1, rotation: 0deg };
+        SwagButton { text: "Save"; hover-effect: false; }
+    }
+}
+```
+
+Use `SwagEvents` for observation without motion. `Animate` inherits the same event API. Wrap a button, form, list, table, or the window's content. Enable only the groups you use:
+
+| Enable | Events |
+| --- | --- |
+| `pointer-enabled` | `hover(bool)`, `has-hover`, `pressed`, `pointer` |
+| `clicks-enabled` | `clicked`, `doubleClick`, `tripleClick` and alias `trippleClick` |
+| `move-enabled` | `move` and alias `moving` |
+| `tracking-enabled` | `tracking-started`, `tracking`, `tracking-ended`, `tracking-cancelled` |
+| `focus-enabled` | `focus-changed(bool)`, `has-focus` |
+| `keycap-enabled` | `keycap(KeyEvent)` on focused descendants; `keycap-global` observes the window |
+| `change-enabled` | `change(string)` with fresh input data and `change-source` |
+| `selection-enabled` | `selection(SwagSelection)` with text, byte/character positions, direction and input geometry |
+| `screen-enabled` | `onScreen(bool)`, `on-screen` |
+| `lazy-screen-enabled` | `onLazyScreen(bool)`, `on-lazy-screen` |
+
+All groups default to disabled. Observers preserve child input and scrolling. Geometry and text events use change tracking rather than polling. Pointer events share a hook that is installed on demand. Tracking includes press origin, current local/window position, deltas and normalized progress for drag effects.
+
+Lazy visibility uses the clipped viewport, including nested scroll areas. Set `lazy-margin` in pixels and/or `lazy-percent` as a percentage of viewport height. `lazy-once: true` is the cheaper default for one-time loading. Use observers inside repeated rows; call `refresh()` after dynamically replacing an observed form's input descendants.
+
+Set `debounce-delay` and call `submit()` for any repeated action; `debounce` runs after submissions stop. `cancel-debounce()` cancels it. `debounce-enabled: true` submits automatically for the enabled click, change and keycap groups. A zero delay runs immediately.
+
+The shared `SwagTheme` now also contains colors for semantic states and platform switcher variants. Keep its setters in one application configuration function/file and apply them once per window. Explicit component color values take precedence over theme bindings.
+
+See [SKILL.md](SKILL.md) for the complete event payloads, replacement effects, theme configuration and starting layouts.
 
 ## Checks
 

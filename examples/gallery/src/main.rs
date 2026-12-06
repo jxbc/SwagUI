@@ -206,6 +206,521 @@ mod tests {
         include!(concat!(env!("OUT_DIR"), "/widget-probe.rs"));
     }
 
+    mod event_probe {
+        include!(concat!(env!("OUT_DIR"), "/event-probe.rs"));
+    }
+
+    mod form_probe {
+        include!(concat!(env!("OUT_DIR"), "/form-probe.rs"));
+    }
+
+    #[test]
+    fn layouts_align_mixed_controls_and_form_data_collects_named_fields() {
+        use slint::platform::WindowAdapter;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::{ComponentHandle, Model};
+        use std::rc::Rc;
+        struct TestPlatform(Rc<MinimalSoftwareWindow>);
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(TestPlatform(adapter.clone()))).unwrap();
+        let window = form_probe::FormProbe::new().unwrap();
+        let files = Rc::new(slint::VecModel::from(vec![
+            "C:/one.txt".into(),
+            "C:/two.txt".into(),
+        ]));
+        window.set_files(files.clone().into());
+        adapter.set_size(slint::PhysicalSize::new(760, 700));
+        window.show().unwrap();
+        for _ in 0..3 {
+            slint::platform::update_timers_and_animations();
+        }
+        let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(760, 700);
+        adapter.draw_if_needed(|renderer| {
+            renderer.render(pixels.make_mut_slice(), 760);
+        });
+        assert!((window.get_cancel_center() - window.get_open_center()).abs() < 0.1);
+        assert!((window.get_small_center() - window.get_regular_center()).abs() < 0.1);
+        assert!((window.get_small_center() - window.get_grid_center()).abs() < 0.1);
+        assert!(
+            (window.get_small_horizontal_center() - window.get_small_cell_center()).abs() < 0.1
+        );
+        assert!(
+            (window.get_regular_horizontal_center() - window.get_regular_cell_center()).abs() < 0.1
+        );
+        assert!((window.get_action_gap() - 12.0).abs() < 0.1);
+        assert_eq!(window.get_host_height(), window.get_unnamed_height());
+        let data = window.invoke_collect();
+        assert_eq!(data.name, "connection");
+        assert_eq!(
+            data.fields.row_count(),
+            14,
+            "Fields: {:?}",
+            data.fields
+                .iter()
+                .map(|field| field.name)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(data.field("host").unwrap().value, "example.org");
+        assert_eq!(data.field("port").unwrap().number, 443.0);
+        assert!(data.field("verify").unwrap().checked);
+        assert!(!data.field("proxy").unwrap().checked);
+        assert_eq!(
+            data.field("protocols")
+                .unwrap()
+                .values
+                .iter()
+                .collect::<Vec<_>>(),
+            vec!["HTTP", "SOCKS"]
+        );
+        assert_eq!(data.field("family").unwrap().value, "IPv6");
+        assert_eq!(
+            data.field("family").unwrap().kind,
+            swag_ui::SwagFieldKind::RadioGroup
+        );
+        assert_eq!(data.field("phone").unwrap().value, "123456");
+        assert!(!data.field("disabled").unwrap().enabled);
+        assert_eq!(data.field("volume").unwrap().number, 25.0);
+        assert_eq!(data.field("files").unwrap().values.row_count(), 2);
+        files.push("C:/three.txt".into());
+        assert_eq!(data.field("files").unwrap().values.row_count(), 2);
+        assert_eq!(
+            window
+                .invoke_collect()
+                .field("files")
+                .unwrap()
+                .values
+                .row_count(),
+            3
+        );
+        assert_eq!(data.field("date").unwrap().value, "2026-12-06");
+        assert_eq!(data.field("time").unwrap().value, "13:07");
+        assert_eq!(
+            data.field("code").unwrap().kind,
+            swag_ui::SwagFieldKind::Code
+        );
+        assert_eq!(data.field("custom").unwrap().value, "42");
+        assert!(data.field("nested-only").is_none());
+        let nested = window.invoke_collect_nested();
+        assert_eq!(nested.name, "nested");
+        assert_eq!(nested.fields.row_count(), 1);
+        window.invoke_edit();
+        for _ in 0..3 {
+            slint::platform::update_timers_and_animations();
+        }
+        let changed = window.invoke_collect();
+        assert_eq!(changed.field("host").unwrap().value, "changed.example");
+        assert_eq!(changed.field("port").unwrap().number, 8080.0);
+        assert!(changed.field("proxy").unwrap().checked);
+        assert_eq!(data.field("host").unwrap().value, "example.org");
+        window.set_include_disabled(false);
+        assert_eq!(window.invoke_collect().fields.row_count(), 13);
+        if let Some(directory) = std::env::var_os("SWAG_UI_SNAPSHOT_DIR") {
+            std::fs::create_dir_all(&directory).unwrap();
+            image::save_buffer(
+                std::path::PathBuf::from(directory).join("layouts-and-form.png"),
+                pixels.as_bytes(),
+                760,
+                700,
+                image::ColorType::Rgb8,
+            )
+            .unwrap();
+        }
+        window.hide().unwrap();
+    }
+
+    #[test]
+    fn tables_follow_mutable_models_and_report_right_clicked_source_rows() {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
+        use slint::{ComponentHandle, Model, ModelRc, VecModel};
+        use std::rc::Rc;
+        struct TestPlatform(Rc<MinimalSoftwareWindow>);
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(TestPlatform(adapter.clone()))).unwrap();
+        let window = widget_probe::WidgetProbe::new().unwrap();
+        adapter.set_size(slint::PhysicalSize::new(1000, 900));
+        let first_cells = Rc::new(VecModel::from(vec!["First".into(), "10".into()]));
+        let rows = Rc::new(VecModel::from(vec![
+            swag_ui::SwagTableRow {
+                id: "a".into(),
+                cells: first_cells.clone().into(),
+            },
+            swag_ui::SwagTableRow {
+                id: "b".into(),
+                cells: Rc::new(VecModel::from(vec!["Second".into(), "20".into()])).into(),
+            },
+        ]));
+        window.set_table_rows(rows.clone().into());
+        window.show().unwrap();
+        window.invoke_sort_table(1, true);
+        let order = |model: ModelRc<i32>| model.iter().collect::<Vec<_>>();
+        assert_eq!(order(window.get_table_order()), vec![0, 1]);
+        rows.push(swag_ui::SwagTableRow {
+            id: "c".into(),
+            cells: Rc::new(VecModel::from(vec!["Third".into(), "5".into()])).into(),
+        });
+        assert_eq!(order(window.get_table_order()), vec![2, 0, 1]);
+        first_cells.set_row_data(1, "40".into());
+        assert_eq!(order(window.get_table_order()), vec![2, 1, 0]);
+        rows.remove(2);
+        assert_eq!(order(window.get_table_order()), vec![1, 0]);
+        slint::platform::update_timers_and_animations();
+        let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(1000, 900);
+        adapter.draw_if_needed(|renderer| {
+            renderer.render(pixels.make_mut_slice(), 1000);
+        });
+        for pressed in [true, false] {
+            let position = slint::LogicalPosition::new(320.0, 342.0);
+            adapter.window().dispatch_event(if pressed {
+                WindowEvent::PointerPressed {
+                    position,
+                    button: PointerEventButton::Right,
+                }
+            } else {
+                WindowEvent::PointerReleased {
+                    position,
+                    button: PointerEventButton::Right,
+                }
+            });
+        }
+        assert_eq!(window.get_table_context_index(), 1);
+        assert_eq!(window.get_table_context_id(), "b");
+        assert_eq!(window.get_table_selection(), -1);
+        assert!((window.get_table_context_position().x - 20.0).abs() < 0.1);
+        assert!((window.get_table_context_position().y - 62.0).abs() < 0.1);
+        window.hide().unwrap();
+    }
+
+    #[test]
+    fn optional_events_observe_controls_scroll_and_independent_motion() {
+        use slint::ComponentHandle;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
+        use std::{cell::Cell, rc::Rc, time::Duration};
+
+        struct TestPlatform {
+            adapter: Rc<MinimalSoftwareWindow>,
+            time: Rc<Cell<Duration>>,
+        }
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.adapter.clone())
+            }
+            fn duration_since_start(&self) -> Duration {
+                self.time.get()
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let time = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(TestPlatform {
+            adapter: adapter.clone(),
+            time: time.clone(),
+        }))
+        .unwrap();
+        let window = event_probe::EventProbe::new().unwrap();
+        adapter.set_size(slint::PhysicalSize::new(640, 480));
+        window.show().unwrap();
+        let render = || {
+            for _ in 0..3 {
+                slint::platform::update_timers_and_animations();
+            }
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(640, 480);
+            adapter.window().request_redraw();
+            adapter.draw_if_needed(|renderer| {
+                renderer.render(pixels.make_mut_slice(), 640);
+            });
+            pixels
+        };
+        let advance = |ms| {
+            time.set(time.get() + Duration::from_millis(ms));
+            render();
+        };
+        let capture = |name: &str| {
+            let pixels = render();
+            if let Some(directory) = std::env::var_os("SWAG_UI_SNAPSHOT_DIR") {
+                std::fs::create_dir_all(&directory).unwrap();
+                image::save_buffer(
+                    std::path::PathBuf::from(directory).join(name),
+                    pixels.as_bytes(),
+                    640,
+                    480,
+                    image::ColorType::Rgb8,
+                )
+                .unwrap();
+            }
+            pixels
+        };
+        let moved = |x, y| {
+            adapter.window().dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x, y),
+            })
+        };
+        let down = |x, y| {
+            adapter
+                .window()
+                .dispatch_event(WindowEvent::PointerPressed {
+                    position: slint::LogicalPosition::new(x, y),
+                    button: PointerEventButton::Left,
+                })
+        };
+        let up = |x, y| {
+            adapter
+                .window()
+                .dispatch_event(WindowEvent::PointerReleased {
+                    position: slint::LogicalPosition::new(x, y),
+                    button: PointerEventButton::Left,
+                })
+        };
+        render();
+        moved(100.0, 120.0);
+        render();
+        assert!(window.get_hovering());
+        assert_eq!(window.get_moves(), 1);
+        assert_eq!(window.get_move_alias(), 1);
+        for _ in 0..3 {
+            down(100.0, 120.0);
+            up(100.0, 120.0);
+        }
+        render();
+        assert_eq!(window.get_actions(), 3);
+        assert_eq!(window.get_clicks(), 3);
+        assert_eq!(window.get_doubles(), 1);
+        assert_eq!(window.get_triples(), 1);
+        assert_eq!(window.get_triple_alias(), 1);
+        window.set_overlaid(true);
+        render();
+        moved(100.0, 120.0);
+        down(100.0, 120.0);
+        up(100.0, 120.0);
+        assert!(!window.get_hovering());
+        assert_eq!(window.get_clicks(), 3);
+        assert_eq!(window.get_actions(), 3);
+        window.set_overlaid(false);
+        render();
+        down(40.0, 120.0);
+        moved(200.0, 120.0);
+        assert!(window.get_pressed());
+        assert_eq!(window.get_last_pointer().start_x, 20.0);
+        assert_eq!(window.get_last_pointer().delta_x, 160.0);
+        assert!((window.get_last_pointer().progress_x - 180.0 / 280.0).abs() < 0.001);
+        moved(310.0, 180.0);
+        up(310.0, 180.0);
+        assert!(!window.get_pressed());
+        assert_eq!(window.get_last_pointer().x, 290.0);
+        assert_eq!(window.get_ends(), 4);
+        assert_eq!(window.get_clicks(), 3);
+        down(40.0, 120.0);
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(false));
+        assert_eq!(window.get_cancels(), 1);
+        assert!(!window.get_pressed());
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
+        up(40.0, 120.0);
+        down(60.0, 44.0);
+        up(60.0, 44.0);
+        render();
+        assert!(window.get_focused());
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "Я".into() });
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "Я".into() });
+        render();
+        assert!(window.get_changes() > 0);
+        assert_eq!(window.get_last_key(), "Я");
+        assert!(window.get_last_change().contains('Я'));
+        window.invoke_set_text("Привет 🌍".into());
+        render();
+        assert_eq!(window.get_last_change(), "Привет 🌍");
+        window.invoke_select(17, 2);
+        render();
+        let selection = window.get_last_selection();
+        assert_eq!(selection.text, "ривет 🌍");
+        assert_eq!((selection.start, selection.end), (2, 17));
+        assert_eq!((selection.start_character, selection.end_character), (1, 8));
+        assert!(selection.reversed);
+        assert!(selection.width > 200.0);
+        assert!(selection.cursor_height > 0.0);
+        assert_eq!(selection.source, "title");
+        down(410.0, 244.0);
+        up(410.0, 244.0);
+        let keys = window.get_keys();
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "z".into() });
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
+        assert_eq!(window.get_keys(), keys);
+        window.set_global_keys(true);
+        render();
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "q".into() });
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "q".into() });
+        assert_eq!(window.get_keys(), keys + 1);
+        window.set_global_keys(false);
+        render();
+        window.invoke_submit();
+        advance(100);
+        window.invoke_submit();
+        advance(199);
+        assert_eq!(window.get_debounces(), 0);
+        advance(1);
+        assert_eq!(window.get_debounces(), 1);
+        window.invoke_submit();
+        window.invoke_cancel_debounce();
+        advance(250);
+        assert_eq!(window.get_debounces(), 1);
+        assert!(!window.get_on_screen());
+        assert!(!window.get_on_lazy_screen());
+        window.set_scroll_y(-70.0);
+        render();
+        assert!(!window.get_on_screen());
+        assert!(window.get_on_lazy_screen());
+        window.set_scroll_y(-130.0);
+        render();
+        assert!(window.get_on_screen());
+        window.set_scroll_y(0.0);
+        render();
+        assert!(!window.get_on_screen());
+        assert!(!window.get_on_lazy_screen());
+        window.set_lazy_once(true);
+        render();
+        window.set_scroll_y(-70.0);
+        render();
+        let lazy_events = window.get_lazy_events();
+        window.set_scroll_y(0.0);
+        render();
+        window.set_scroll_y(-70.0);
+        render();
+        assert_eq!(window.get_lazy_events(), lazy_events);
+        moved(100.0, 244.0);
+        render();
+        assert!(window.get_motion_hovered());
+        window.set_motion_active(true);
+        render();
+        advance(50);
+        assert!(window.get_progress() > 0.1 && window.get_progress() < 0.9);
+        advance(60);
+        assert_eq!(window.get_progress(), 1.0);
+        window.invoke_play();
+        advance(1);
+        advance(50);
+        assert!(window.get_progress() > 0.1 && window.get_progress() < 0.9);
+        window.invoke_stop();
+        let stopped = window.get_progress();
+        let finishes = window.get_finishes();
+        advance(100);
+        assert_eq!(window.get_progress(), stopped);
+        assert_eq!(window.get_finishes(), finishes);
+        window.invoke_reverse();
+        advance(110);
+        assert_eq!(window.get_progress(), 0.0);
+        window.set_debounce_delay(0);
+        window.set_auto_debounce(true);
+        render();
+        let debounces = window.get_debounces();
+        down(100.0, 120.0);
+        up(100.0, 120.0);
+        assert_eq!(window.get_debounces(), debounces + 1);
+        window.set_auto_debounce(false);
+        window.set_observing(false);
+        render();
+        let (moves, changes, keys) = (window.get_moves(), window.get_changes(), window.get_keys());
+        moved(80.0, 120.0);
+        window.invoke_set_text("Disabled".into());
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+        render();
+        assert_eq!(
+            (window.get_moves(), window.get_changes(), window.get_keys()),
+            (moves, changes, keys)
+        );
+        moved(630.0, 450.0);
+        render();
+        let tooltip_pixels = |pixels: &slint::SharedPixelBuffer<slint::Rgb8Pixel>| {
+            pixels
+                .as_slice()
+                .chunks(640)
+                .skip(268)
+                .take(80)
+                .flat_map(|row| row[320..640].iter())
+                .filter(|pixel| pixel.r > 70 || pixel.g > 70 || pixel.b > 70)
+                .count()
+        };
+        let baseline = tooltip_pixels(&render());
+        moved(410.0, 244.0);
+        advance(499);
+        assert_eq!(tooltip_pixels(&render()), baseline);
+        moved(415.0, 244.0);
+        advance(499);
+        assert_eq!(tooltip_pixels(&render()), baseline);
+        advance(2);
+        let shown = capture("tooltip-delayed.png");
+        assert!(
+            tooltip_pixels(&shown) > baseline + 20,
+            "Tooltip pixels: {}, baseline: {baseline}",
+            tooltip_pixels(&shown)
+        );
+        moved(420.0, 244.0);
+        render();
+        assert_eq!(tooltip_pixels(&render()), baseline);
+        moved(630.0, 450.0);
+        render();
+        window.set_tooltip_freeze(false);
+        render();
+        moved(410.0, 244.0);
+        render();
+        for x in [412.0, 414.0, 416.0, 418.0] {
+            advance(100);
+            moved(x, 244.0);
+            render();
+        }
+        advance(101);
+        assert!(tooltip_pixels(&render()) > baseline + 20);
+        moved(422.0, 244.0);
+        render();
+        assert!(tooltip_pixels(&render()) > baseline + 20);
+        moved(630.0, 450.0);
+        render();
+        assert_eq!(tooltip_pixels(&render()), baseline);
+        window.set_tooltip_delay(0);
+        render();
+        moved(410.0, 244.0);
+        let pixels = render();
+        assert!(tooltip_pixels(&pixels) > baseline + 20);
+        if let Some(directory) = std::env::var_os("SWAG_UI_SNAPSHOT_DIR") {
+            std::fs::create_dir_all(&directory).unwrap();
+            image::save_buffer(
+                std::path::PathBuf::from(directory).join("events-and-tooltip.png"),
+                pixels.as_bytes(),
+                640,
+                480,
+                image::ColorType::Rgb8,
+            )
+            .unwrap();
+        }
+        window.hide().unwrap();
+    }
+
     #[test]
     fn inputs_paste_with_latin_and_cyrillic_shortcuts() {
         use slint::ComponentHandle;

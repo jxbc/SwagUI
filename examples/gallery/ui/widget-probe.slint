@@ -39,6 +39,10 @@ export component WidgetProbe inherits Window {
     out property <bool> slider-dragging: slider.dragging;
     out property <bool> liquid-dragging: liquid.dragging;
     out property <int> table-selection: table.current-index;
+    out property <[int]> table-order: table.row-order;
+    in-out property <int> table-context-index: -1;
+    in-out property <string> table-context-id;
+    in-out property <Point> table-context-position;
     out property <string> tree-selection: tree.current-id;
     out property <int> tree-count: tree.visible-count;
     out property <int> list-selection: list.current-index;
@@ -85,7 +89,11 @@ export component WidgetProbe inherits Window {
     SwagProgress { x: 20px; y: 230px; width: 400px; value: 62; }
     SwagProgress { x: 450px; y: 230px; width: 400px; indeterminate: root.loading; value: 30; }
     list := SwagList { x: 20px; y: 280px; width: 260px; height: 200px; items: [{ id: "one", title: "First", description: "Available" }, { id: "two", title: "Second", disabled: true }, { id: "three", title: "Third" }]; }
-    table := SwagTable { x: 300px; y: 280px; width: 400px; height: 200px; columns: ["Name", "Size"]; rows: root.table-rows; }
+    table := SwagTable {
+        x: 300px; y: 280px; width: 400px; height: 200px;
+        columns: ["Name", "Size"]; rows: root.table-rows;
+        row-right-clicked(index, id, position) => { root.table-context-index = index; root.table-context-id = id; root.table-context-position = position; }
+    }
     tree := SwagTreeView { x: 720px; y: 280px; width: 260px; height: 200px; expanded-ids: ["root"]; nodes: [{ id: "root", title: "Workspace" }, { id: "child", parent-id: "root", title: "lib.rs" }, { id: "other", title: "README.md" }]; }
     context := SwagContextMenu { x: 20px; y: 520px; width: 260px; height: 64px; items: root.actions; triggered(index, id) => { root.context-action = id; } SwagButton { text: "Context target"; stretch: true; clicked => { root.context-clicks += 1; } } }
     SwagButton { x: 320px; y: 520px; width: 140px; text: "Drawer"; clicked => { drawer.open = true; } }
