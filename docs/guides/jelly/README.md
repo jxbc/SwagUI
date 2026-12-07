@@ -1,0 +1,34 @@
+# Jelly
+
+[SwagUI](../../../README.md)
+
+![Jelly controls](../../screenshots/swag-ui.png)
+
+
+```slint
+import { SwagButton, SwagInput, SwagCheckBox, jelly-tabs, jelly-switcher } from "@swagui";
+
+SwagButton { text: "Save"; kind: jelly; }
+SwagButton { text: "Continue"; kind: jelly; jelly-color: #638eff35; jelly-blur: 8px; }
+SwagInput { label: "Project name"; jelly: true; }
+SwagCheckBox { text: "Remember me"; jelly: true; }
+jelly-tabs { tabs: ["Overview", "Activity", "Settings"]; }
+jelly-switcher { text: "Sync"; }
+```
+
+Jelly buttons use flexible width by default. Buttons, inputs and checkboxes share a deformed outline, a cursor-following glow and a short wave from the press position. Inputs retain native editing, selection, password reveal and validation states. The input style is also inherited by `SwagTextArea` and `SwagMaskedInput`.
+
+Jelly tabs and switchers use the Liquid interaction logic. While held, the thumb or indicator has 10% opacity, localized background blur and a size slightly larger than its track. Dragging preserves the existing elastic contour and release rules. Releasing a stretched control adds a short overshoot to its track and thumb. The idle switcher appearance matches Liquid.
+
+| Property | Components | Default |
+| --- | --- | --- |
+| `jelly-color` | Button, input, checkbox | `SwagTheme.jelly-surface` |
+| `jelly-blur` | Button, input, checkbox | `0px`; set a positive radius to enable |
+| `jelly-blur` | Tabs, switcher | `SwagTheme.jelly-blur` (`8px`), applied while held |
+| `jelly-strength` | All Jelly controls | `1`; use values from `0` to `2` |
+| `jelly-hold-delay` | Switcher | `120ms` before gradual held expansion |
+| `animated` | All Jelly controls | `true`; false makes state changes immediate and disables waves |
+
+Use `jelly-color` for the deformed surface's fill. `SwagTheme.jelly-highlight` controls its glow color. `SwagTabs { jelly: true; }` is also supported; `jelly-tabs` and `jelly-switcher` are small variants of the existing Liquid components.
+
+Short switcher taps hop to the other position without enlarging the thumb. Holding for 120ms starts gradual expansion. Buttons indent locally under the click, then a damped wave travels through their outline. Inputs bulge outward under the cursor and on click, with a click wave; dragging and release recoil remain enabled. Jelly switchers deform slightly toward the cursor on hover. A quick second press strengthens the effect. Holding and dragging stretches the surface; release recoil follows the pull strength. Input text selection remains native. Waves stop after 760ms, and drag release settles within 980ms. Hover glow fades at the last pointer position. The switcher uses the same elastic rounded surface for its fill, outline and blur mask. Button, input and tab blur follows the stretched bounds with a rounded mask. Idle Jelly surfaces do not continuously request animation frames. Backdrop blur needs a supporting renderer; the gallery uses FemtoVG. Software-renderer snapshots verify shapes and interaction, but not backdrop blur.

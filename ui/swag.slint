@@ -477,6 +477,9 @@ component JellyContour inherits Path {
     in property <bool> wave-active;
     in property <float> wave-progress;
     in property <float> wave-variation: 0.5;
+    in property <length> hover-span;
+    in property <length> tug-x;
+    in property <length> tug-y;
     in property <length> top-pull;
     in property <length> right-pull;
     in property <length> bottom-pull;
@@ -511,16 +514,18 @@ component JellyContour inherits Path {
     }
     function dx(x: float, y: float) -> float {
         let u = clamp((x - root.l) / max(1, root.r - root.l), 0, 1);
+        let v = clamp((y - root.t) / max(1, root.b - root.t), 0, 1);
         let side = max(0, 1 - abs(y - 16 - root.point-y / 1px) / max(1, (root.b - root.t) / 2));
         let local = max(0, 1 - abs(y - 16 - root.click-y / 1px) / max(24, root.surface-height / 1px));
-        return x + (root.left-pull / 1px * (1 - u) + root.right-pull / 1px * u) * side + root.pressure * root.strength * local * local * (0.5 - u) * 2 + root.sampled-wave(x, y) * (u * 2 - 1) * 0.4;
+        return x + (root.left-pull / 1px * (1 - u) + root.right-pull / 1px * u) * side + root.pressure * root.strength * local * local * (0.5 - u) * 2 + root.sampled-wave(x, y) * (u * 2 - 1) * 0.4 + root.tug-x / 1px * (0.18 + 0.65 * (root.tug-x >= 0px ? u : 1 - u)) + root.tug-y / 1px * (v - 0.5) * 0.18;
     }
     function dy(x: float, y: float) -> float {
         let v = clamp((y - root.t) / max(1, root.b - root.t), 0, 1);
-        let hover = max(0, 1 - abs(x - 16 - root.point-x / 1px) / max(1, (root.r - root.l) / 2));
+        let hover = max(0, 1 - abs(x - 16 - root.point-x / 1px) / max(1, root.hover-span > 0px ? root.hover-span / 1px : (root.r - root.l) / 2));
         let local = max(0, 1 - abs(x - 16 - root.click-x / 1px) / max(24, root.surface-height / 1px * 0.85));
         let dent = local * local * (3 - 2 * local) * root.pressure * root.strength;
-        return y + (root.top-pull / 1px * (1 - v) + root.bottom-pull / 1px * v) * hover + dent * (0.5 - v) * 3.5 + root.sampled-wave(x, y) * (v * 2 - 1);
+        let u = clamp((x - root.l) / max(1, root.r - root.l), 0, 1);
+        return y + (root.top-pull / 1px * (1 - v) + root.bottom-pull / 1px * v) * hover + dent * (0.5 - v) * 3.5 + root.sampled-wave(x, y) * (v * 2 - 1) + root.tug-y / 1px * (0.18 + 0.65 * (root.tug-y >= 0px ? v : 1 - v)) + root.tug-x / 1px * (u - 0.5) * (v * 2 - 1) * 0.12;
     }
     function ex(u: float) -> float { return root.l + root.radius-value + (root.r - root.l - 2 * root.radius-value) * u; }
     function ey(v: float) -> float { return root.t + root.radius-value + (root.b - root.t - 2 * root.radius-value) * v; }
@@ -564,6 +569,8 @@ component JellySurface inherits Rectangle {
     in property <bool> animated: true;
     in property <bool> hovered;
     in property <bool> pressed;
+    in property <bool> gestures-enabled: false;
+    in property <bool> outset: false;
     in property <length> pointer-x: root.width / 2;
     in property <length> pointer-y: root.height / 2;
     in property <length> radius: root.height / 2;
@@ -578,55 +585,105 @@ component JellySurface inherits Rectangle {
     private property <length> click-x: root.width / 2;
     private property <length> click-y: root.height / 2;
     private property <float> wave-variation: 0.5;
-    private property <length> px: root.hovered || root.pressed ? clamp(root.pointer-x, 0px, root.width) : root.width / 2;
-    private property <length> py: root.hovered || root.pressed ? clamp(root.pointer-y, 0px, root.height) : root.height / 2;
-    private property <length> reach: max(root.width, root.height) * 1.2;
+    private property <float> pulse-power: 1;
+    private property <bool> repeat-ready: false;
+    private property <length> pull-x;
+    private property <length> pull-y;
+    private property <length> release-x;
+    private property <length> release-y;
+    private property <length> last-pointer-x: root.width / 2;
+    private property <length> last-pointer-y: root.height / 2;
+    private property <float> spring: recoil.running ? cos(recoil.progress * (720deg + root.wave-variation * 60deg)) * (1 - recoil.progress) * (1 - recoil.progress) : 0;
+    private property <length> tug-x: clamp((root.pressed ? root.pull-x : root.release-x * root.spring) * clamp(root.strength, 0, 2), -16px, 16px);
+    private property <length> tug-y: clamp((root.pressed ? root.pull-y : root.release-y * root.spring) * clamp(root.strength, 0, 2), -16px, 16px);
+    private property <length> px: root.hovered || root.pressed ? clamp(root.pointer-x, 0px, root.width) : root.last-pointer-x;
+    private property <length> py: root.hovered || root.pressed ? clamp(root.pointer-y, 0px, root.height) : root.last-pointer-y;
     private property <length> glow-radius: max(root.height * 1.7, root.width * 0.45);
     private property <length> glow-x: root.px + 16px;
     private property <length> glow-y: root.py + 16px;
-    private property <length> wave-radius: max(1px, pulse.progress / 0.54 * root.reach);
-    private property <length> dent-radius: min(root.height * 0.85, 36px);
-    private property <float> dent-opacity: clamp(root.indentation * root.strength, 0, 1);
     private property <float> flash: pulse.running ? (1 - pulse.progress) * (1 - pulse.progress) * (1 - pulse.progress) : 0;
     private property <length> effect: root.hover-amount * 3 * clamp(root.strength, 0, 2) * 1px;
-    private property <length> top-pull: -root.effect * max(0, 1 - root.py / 26px);
+    private property <length> top-pull: -root.effect * (root.outset ? 0.45 + 0.55 * (1 - root.py / max(1px, root.height)) : max(0, 1 - root.py / 26px));
     private property <length> right-pull: root.effect * max(0, 1 - (root.width - root.px) / 26px);
-    private property <length> bottom-pull: root.effect * max(0, 1 - (root.height - root.py) / 26px);
+    private property <length> bottom-pull: root.effect * (root.outset ? 0.45 + 0.55 * root.py / max(1px, root.height) : max(0, 1 - (root.height - root.py) / 26px));
     private property <length> left-pull: -root.effect * max(0, 1 - root.px / 26px);
     animate hover-amount { duration: root.enabled && root.animated ? 140ms : 0ms; }
     animate pressure { duration: root.enabled && root.animated ? (root.pressed ? 90ms : 120ms) : 0ms; easing: ease-out; }
     changed pressed => {
         if root.enabled && root.pressed {
+            let repeat = root.gestures-enabled && root.repeat-ready && max(abs(root.px - root.click-x), abs(root.py - root.click-y)) <= 8px;
+            root.pulse-power = repeat ? min(1.8, root.pulse-power + 0.5) : 1;
+            recoil.stop();
+            root.pull-x = 0px;
+            root.pull-y = 0px;
             root.click-x = root.px;
             root.click-y = root.py;
+            root.last-pointer-x = root.px;
+            root.last-pointer-y = root.py;
             root.wave-variation = mod(root.wave-variation + 0.618034 + root.px / 1px * 0.017 + root.py / 1px * 0.013, 1);
+            pulse.play();
+            if root.gestures-enabled && root.animated {
+                root.repeat-ready = true;
+                repeat-window.start();
+                repeat-window.restart();
+            }
+        } else if !root.pressed && root.gestures-enabled && max(abs(root.pull-x), abs(root.pull-y)) > 0.1px {
+            root.release-x = root.pull-x;
+            root.release-y = root.pull-y;
+            root.pulse-power = min(1.9, root.pulse-power + max(abs(root.pull-x), abs(root.pull-y)) / 18px);
+            recoil.play();
             pulse.play();
         }
     }
+    function update-pull() {
+        if !root.enabled || !root.pressed || !root.gestures-enabled { return; }
+        let dx = root.pointer-x - root.click-x;
+        let dy = root.pointer-y - root.click-y;
+        if max(abs(dx), abs(dy)) <= 3px { root.pull-x = 0px; root.pull-y = 0px; return; }
+        root.repeat-ready = false;
+        repeat-window.stop();
+        root.pull-x = dx * 0.22 / (1 + abs(dx) / 60px);
+        root.pull-y = dy * 0.22 / (1 + abs(dy) / 60px);
+    }
+    function update-pointer() {
+        if root.enabled && (root.hovered || root.pressed) {
+            root.last-pointer-x = clamp(root.pointer-x, 0px, root.width);
+            root.last-pointer-y = clamp(root.pointer-y, 0px, root.height);
+        }
+        root.update-pull();
+    }
+    changed pointer-x => { root.update-pointer(); }
+    changed pointer-y => { root.update-pointer(); }
+    changed hovered => { if root.hovered { root.update-pointer(); } }
+    changed enabled => {
+        if !root.enabled {
+            repeat-window.stop(); root.repeat-ready = false;
+            root.pull-x = 0px; root.pull-y = 0px;
+        }
+    }
+    changed animated => { if !root.animated { repeat-window.stop(); root.repeat-ready = false; } }
     pulse := JellyPulse { enabled: root.enabled && root.animated; duration: 760ms; }
+    recoil := JellyPulse { enabled: root.enabled && root.animated && root.gestures-enabled; duration: 980ms; }
+    repeat-window := Timer { interval: 320ms; running: false; triggered => { repeat-window.stop(); root.repeat-ready = false; } }
     if root.blur > 0px: Rectangle {
-        width: root.width; height: root.height;
+        x: root.tug-x * (root.tug-x >= 0px ? 0.18 : 0.83);
+        y: root.tug-y * (root.tug-y >= 0px ? 0.18 : 0.83);
+        width: root.width + abs(root.tug-x) * 0.65;
+        height: root.height + abs(root.tug-y) * 0.65;
         border-radius: min(root.radius, self.height / 2);
         backdrop-blur: root.blur;
     }
     JellyContour {
         surface-width: root.width; surface-height: root.height; radius: root.radius;
-        point-x: root.px; point-y: root.py; pressure: root.indentation;
-        click-x: root.click-x; click-y: root.click-y; strength: clamp(root.strength, 0, 2);
+        point-x: root.px; point-y: root.py; pressure: root.outset ? -root.indentation : root.indentation;
+        hover-span: root.outset ? max(44px, root.height * 1.5) : 0px;
+        click-x: root.click-x; click-y: root.click-y; strength: clamp(root.strength * root.pulse-power, 0, 3);
+        tug-x: root.tug-x; tug-y: root.tug-y;
         wave-active: pulse.running; wave-progress: pulse.progress; wave-variation: root.wave-variation;
         top-pull: root.top-pull; right-pull: root.right-pull; bottom-pull: root.bottom-pull; left-pull: root.left-pull;
-        fill: root.hover-amount > 0.001 || root.flash > 0.001 ? @radial-gradient(circle root.glow-radius at root.glow-x root.glow-y, root.highlight.with-alpha(0.04 + root.hover-amount * 0.08 + root.flash * 0.3), root.tint) : root.tint;
-        stroke: @radial-gradient(circle root.glow-radius at root.glow-x root.glow-y, root.highlight.with-alpha(max(root.outline-strength, 0.12 + root.hover-amount * 0.55 + root.flash * 0.3)), root.highlight.with-alpha(root.outline-strength));
+        fill: root.hover-amount > 0.001 || root.flash > 0.001 ? @radial-gradient(circle root.glow-radius at root.glow-x root.glow-y, root.highlight.with-alpha(0.12 + root.flash * 0.3).mix(root.tint, max(root.hover-amount, root.flash)), root.tint) : root.tint;
+        stroke: @radial-gradient(circle root.glow-radius at root.glow-x root.glow-y, root.highlight.with-alpha(min(1, root.outline-strength + root.hover-amount * 0.59 + root.flash * 0.3)), root.highlight.with-alpha(root.outline-strength));
         stroke-width: 1px;
-    }
-    if pulse.running: Rectangle {
-        width: root.width; height: root.height; border-radius: root.radius;
-        background: @radial-gradient(circle root.wave-radius at root.click-x root.click-y, transparent 38%, SwagTheme.black.with-alpha((1 - pulse.progress * 0.6) * 0.08) 61%, root.highlight.with-alpha((1 - pulse.progress * 0.6) * 0.1) 78%, transparent 100%);
-    }
-    Rectangle {
-        width: root.width; height: root.height; border-radius: root.radius;
-        opacity: root.dent-opacity;
-        background: @radial-gradient(circle root.dent-radius at root.click-x root.click-y, SwagTheme.black.with-alpha(0.28), SwagTheme.black.with-alpha(0.15) 40%, root.highlight.with-alpha(0.09) 76%, transparent 100%);
     }
 }
 
@@ -924,6 +981,7 @@ export component SwagButton inherits Rectangle {
         enabled: root.interactive; animated: root.animated;
         hovered: root.hover-effect && touch.has-hover;
         pressed: root.press-effect && root.pressed;
+        gestures-enabled: true;
         pointer-x: root.key-down ? root.width / 2 : touch.mouse-x;
         pointer-y: root.key-down ? root.height / 2 : touch.mouse-y;
         radius: root.border-radius; tint: root.jelly-color;
@@ -1798,8 +1856,11 @@ export component SwagTabs inherits Rectangle {
         border-radius: self.height / 2;
         background: root.liquid ? transparent : root.enabled ? SwagTheme.tabs-indicator : SwagTheme.muted;
         animate background { duration: root.animated ? (root.liquid && root.pressed-index < 0 ? 160ms : 0ms) : 0ms; }
-        if root.jelly && root.press-amount > 0.001 && root.jelly-blur > 0px: Rectangle {
-            x: 0px; y: 0px; width: parent.width; height: parent.height;
+        if root.jelly && (root.press-amount > 0.001 || abs(root.pull-x) + abs(root.pull-y) > 0.01px) && root.jelly-blur > 0px: Rectangle {
+            x: min(root.pull-x, 0px) * 0.9 + max(root.pull-x, 0px) * 0.2;
+            y: min(root.pull-y, 0px) * 0.8 + max(root.pull-y, 0px) * 0.18;
+            width: parent.width + abs(root.pull-x) * 0.7;
+            height: parent.height + abs(root.pull-y) * 0.62;
             border-radius: self.height / 2;
             backdrop-blur: root.jelly-blur * root.effective-scale;
         }
@@ -2178,8 +2239,15 @@ component SwitcherBase inherits Rectangle {
     private property <length> pull-y: root.dragging ? root.drag-y * 0.5 / (1 + abs(root.drag-y) / (40px * root.effective-scale)) * (root.jelly ? clamp(root.jelly-strength, 0, 2) : 1) : root.jelly ? root.release-y * (root.recoil-amount >= 0 ? root.recoil-amount : root.recoil-amount * 0.9) : 0px;
     private property <length> liquid-drift-x: root.pull-x * 0.04;
     private property <length> liquid-drift-y: root.pull-y * 0.04;
-    private property <float> normalized-pull-x: root.pull-x / (1px * root.effective-scale);
-    private property <float> normalized-pull-y: root.pull-y / (1px * root.effective-scale);
+    private property <float> hover-amount: root.jelly && root.enabled && touch.has-hover && !root.gesture-active && !root.key-down && touch.mouse-x >= track.x && touch.mouse-x <= track.x + track.width && touch.mouse-y >= track.y && touch.mouse-y <= track.y + track.height ? 1 : 0;
+    private property <float> hover-x: 34;
+    private property <float> hover-y: 18;
+    private property <length> hover-pointer-x: root.jelly ? touch.mouse-x : 0px;
+    private property <length> hover-pointer-y: root.jelly ? touch.mouse-y : 0px;
+    private property <float> hover-top: root.hover-amount * (0.45 + 0.55 * (1 - root.hover-y / 36)) * 1.8 * clamp(root.jelly-strength, 0, 2);
+    private property <float> hover-bottom: root.hover-amount * (0.45 + 0.55 * root.hover-y / 36) * 1.8 * clamp(root.jelly-strength, 0, 2);
+    private property <float> normalized-pull-x: root.pull-x / (1px * root.effective-scale) + (root.hover-x - 18 - root.position * 32) * root.hover-amount * 0.06 * clamp(root.jelly-strength, 0, 2);
+    private property <float> normalized-pull-y: root.pull-y / (1px * root.effective-scale) + (root.hover-y - 18) * root.hover-amount * 0.06 * clamp(root.jelly-strength, 0, 2);
     private property <float> pull-distance: sqrt(root.normalized-pull-x * root.normalized-pull-x + root.normalized-pull-y * root.normalized-pull-y);
     private property <float> pull-direction-x: root.pull-distance > 0.001 ? root.normalized-pull-x / root.pull-distance : 1;
     private property <float> pull-direction-y: root.pull-distance > 0.001 ? root.normalized-pull-y / root.pull-distance : 0;
@@ -2191,6 +2259,18 @@ component SwitcherBase inherits Rectangle {
     animate position { duration: root.animated ? (root.dragging ? 0ms : root.jelly ? 220ms : 160ms) : 0ms; easing: root.jelly ? Easing.ease-in-out : Easing.ease-out; }
     animate pull-x, pull-y { duration: root.animated && !root.jelly ? (root.dragging ? 0ms : 240ms) : 0ms; easing: ease-out; }
     animate body-activity { duration: root.animated ? (root.liquid-pressed ? (root.jelly ? 200ms : 80ms) : root.jelly ? 700ms : 180ms) : 0ms; easing: root.jelly && !root.liquid-pressed ? cubic-bezier(0.16, 2.05, 0.3, 1) : Easing.ease-out; }
+    animate hover-amount { duration: root.animated ? 140ms : 0ms; easing: ease-out; }
+    function hover-influence(x: float) -> float {
+        let local = max(0, 1 - abs(x - root.hover-x) / 32);
+        return local * local * (3 - 2 * local);
+    }
+    function update-hover-pointer() {
+        if !root.jelly || !root.enabled || !touch.has-hover || root.gesture-active || root.key-down { return; }
+        root.hover-x = clamp((root.hover-pointer-x - track.x) / (1px * root.effective-scale), 0, 68);
+        root.hover-y = clamp((root.hover-pointer-y - track.y) / (1px * root.effective-scale), 0, 36);
+    }
+    changed hover-pointer-x => { root.update-hover-pointer(); }
+    changed hover-pointer-y => { root.update-hover-pointer(); }
 
     hop := JellyPulse { enabled: root.jelly && root.enabled && root.animated; duration: 220ms; }
     recoil := JellyPulse { enabled: root.jelly && root.enabled && root.animated; duration: 720ms; }
@@ -2257,9 +2337,24 @@ component SwitcherBase inherits Rectangle {
                 width: root.track-width;
                 height: root.track-height;
                 border-radius: parent.border-radius;
-                backdrop-blur: 10px * root.effective-scale;
+                backdrop-blur: root.jelly ? 0px : 10px * root.effective-scale;
 
-                Path {
+                if root.jelly: Rectangle {
+                    x: (min(root.normalized-pull-x, 0) * 0.36 + max(root.normalized-pull-x, 0) * 0.2 + root.body-activity) * 1px * root.effective-scale;
+                    y: (root.body-activity + min(root.normalized-pull-y, 0) * 0.32 + max(root.normalized-pull-y, 0) * 0.22 - root.hover-top) * 1px * root.effective-scale;
+                    width: (68 + abs(root.normalized-pull-x) * 0.16 - root.body-activity * 2) * 1px * root.effective-scale;
+                    height: (36 + abs(root.normalized-pull-y) * 0.1 - root.body-activity * 2 + root.hover-top + root.hover-bottom) * 1px * root.effective-scale;
+                    border-radius: self.height / 2;
+                    private property <length> glow-x: root.hover-x * 1px * root.effective-scale - self.x;
+                    private property <length> glow-y: root.hover-y * 1px * root.effective-scale - self.y;
+                    background: root.visual-checked ? (root.enabled && touch.has-hover ? SwagTheme.white.with-alpha(0.21960784) : SwagTheme.white.with-alpha(0.18823529)) : root.enabled && touch.has-hover ? SwagTheme.white.with-alpha(0.1254902) : SwagTheme.white.with-alpha(0.09411765);
+                    border-color: @radial-gradient(circle 34px * root.effective-scale at self.glow-x self.glow-y, SwagTheme.white.with-alpha(root.hover-amount * 0.65), SwagTheme.white.with-alpha(root.hover-amount * 0.04));
+                    border-width: 1px * root.effective-scale;
+                    backdrop-blur: root.jelly-blur * root.effective-scale;
+                    animate background { duration: root.animated ? 160ms : 0ms; }
+                }
+
+                if !root.jelly: Path {
                     private property <float> top: root.body-activity + min(root.normalized-pull-y, 0) * 0.32 + max(root.normalized-pull-y, 0) * 0.22;
                     private property <float> bottom: 36 - root.body-activity + max(root.normalized-pull-y, 0) * 0.32 + min(root.normalized-pull-y, 0) * 0.22;
                     private property <float> left: min(root.normalized-pull-x, 0) * 0.36 + max(root.normalized-pull-x, 0) * 0.2 + root.body-activity;
@@ -2273,31 +2368,35 @@ component SwitcherBase inherits Rectangle {
                     viewbox-y: -20;
                     viewbox-width: 108;
                     viewbox-height: 76;
+                    private property <length> glow-x: (root.hover-x + 20) * 1px * root.effective-scale;
+                    private property <length> glow-y: (root.hover-y + 20) * 1px * root.effective-scale;
                     fill: root.visual-checked ? (root.enabled && touch.has-hover ? SwagTheme.white.with-alpha(0.21960784) : SwagTheme.white.with-alpha(0.18823529)) : root.enabled && touch.has-hover ? SwagTheme.white.with-alpha(0.1254902) : SwagTheme.white.with-alpha(0.09411765);
+                    stroke: root.jelly ? @radial-gradient(circle 34px * root.effective-scale at self.glow-x self.glow-y, SwagTheme.white.with-alpha(root.hover-amount * 0.65), SwagTheme.white.with-alpha(root.hover-amount * 0.04)) : transparent;
+                    stroke-width: root.jelly ? 1px * root.effective-scale : 0px;
                     animate fill { duration: root.animated ? 160ms : 0ms; }
 
-                    MoveTo { x: 18; y: parent.top; }
-                    LineTo { x: 50; y: parent.top; }
+                    MoveTo { x: 18; y: parent.top - root.hover-top * root.hover-influence(18); }
+                    CubicTo { control-1-x: 28.667; control-1-y: parent.top - root.hover-top * root.hover-influence(28.667); control-2-x: 39.333; control-2-y: parent.top - root.hover-top * root.hover-influence(39.333); x: 50; y: parent.top - root.hover-top * root.hover-influence(50); }
                     CubicTo {
-                        control-1-x: 50 + (parent.right - 50) * 0.552284; control-1-y: parent.top;
+                        control-1-x: 50 + (parent.right - 50) * 0.552284; control-1-y: parent.top - root.hover-top * root.hover-influence(50);
                         control-2-x: parent.right; control-2-y: parent.center - (parent.bottom - parent.top) * 0.27614;
                         x: parent.right; y: parent.center;
                     }
                     CubicTo {
                         control-1-x: parent.right; control-1-y: parent.center + (parent.bottom - parent.top) * 0.27614;
-                        control-2-x: 50 + (parent.right - 50) * 0.552284; control-2-y: parent.bottom;
-                        x: 50; y: parent.bottom;
+                        control-2-x: 50 + (parent.right - 50) * 0.552284; control-2-y: parent.bottom + root.hover-bottom * root.hover-influence(50);
+                        x: 50; y: parent.bottom + root.hover-bottom * root.hover-influence(50);
                     }
-                    LineTo { x: 18; y: parent.bottom; }
+                    CubicTo { control-1-x: 39.333; control-1-y: parent.bottom + root.hover-bottom * root.hover-influence(39.333); control-2-x: 28.667; control-2-y: parent.bottom + root.hover-bottom * root.hover-influence(28.667); x: 18; y: parent.bottom + root.hover-bottom * root.hover-influence(18); }
                     CubicTo {
-                        control-1-x: 18 - (18 - parent.left) * 0.552284; control-1-y: parent.bottom;
+                        control-1-x: 18 - (18 - parent.left) * 0.552284; control-1-y: parent.bottom + root.hover-bottom * root.hover-influence(18);
                         control-2-x: parent.left; control-2-y: parent.center + (parent.bottom - parent.top) * 0.27614;
                         x: parent.left; y: parent.center;
                     }
                     CubicTo {
                         control-1-x: parent.left; control-1-y: parent.center - (parent.bottom - parent.top) * 0.27614;
-                        control-2-x: 18 - (18 - parent.left) * 0.552284; control-2-y: parent.top;
-                        x: 18; y: parent.top;
+                        control-2-x: 18 - (18 - parent.left) * 0.552284; control-2-y: parent.top - root.hover-top * root.hover-influence(18);
+                        x: 18; y: parent.top - root.hover-top * root.hover-influence(18);
                     }
                     Close { }
                 }
@@ -2341,13 +2440,22 @@ component SwitcherBase inherits Rectangle {
                 background: root.style == SwitcherStyle.liquid ? transparent : root.style == SwitcherStyle.android ? (root.checked ? SwagTheme.android-thumb-on : SwagTheme.android-thumb-off) : root.style == SwitcherStyle.swag ? @linear-gradient(180deg, SwagTheme.white, SwagTheme.swag-thumb-end) : SwagTheme.white;
                 animate background { duration: root.animated ? 160ms : 0ms; }
 
-                if root.jelly && root.body-activity > 0.001 && root.jelly-blur > 0px: Rectangle {
-                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                if root.style == SwitcherStyle.liquid && root.jelly: Rectangle {
+                    width: parent.width; height: parent.height;
+                    x: root.normalized-pull-x * root.thumb-size / 48;
+                    y: root.normalized-pull-y * root.thumb-size / 48;
                     border-radius: self.height / 2;
-                    backdrop-blur: root.jelly-blur * root.effective-scale;
+                    transform-origin: { x: self.width / 2, y: self.height / 2 };
+                    transform-scale-x: (1 + root.pull-distance / 24) * 100%;
+                    transform-rotation: root.pull-distance > 0.001 ? atan2(root.normalized-pull-y, root.normalized-pull-x) : 0deg;
+                    background: root.liquid-pressed ? SwagTheme.white.with-alpha(0.1) : root.visual-checked ? @linear-gradient(140deg, SwagTheme.white.with-alpha(0.87843137), SwagTheme.white.with-alpha(0.62745098)) : @linear-gradient(140deg, SwagTheme.white.with-alpha(0.59607843), SwagTheme.white.with-alpha(0.37647059));
+                    border-color: SwagTheme.white.with-alpha(0.32);
+                    border-width: root.liquid-pressed ? 1px * root.effective-scale : 0px;
+                    backdrop-blur: root.body-activity > 0.001 || root.pull-distance > 0.001 ? root.jelly-blur * root.effective-scale : 0px;
+                    animate background { duration: root.animated ? (root.liquid-pressed ? 0ms : 160ms) : 0ms; }
                 }
 
-                if root.style == SwitcherStyle.liquid: Path {
+                if root.style == SwitcherStyle.liquid && !root.jelly: Path {
                     private property <float> press-scale: root.effective-scale * (1 + root.body-activity * (root.jelly ? 0.65 : 0.08));
                     x: parent.width / 2 - 42px * self.press-scale;
                     y: parent.height / 2 - 42px * self.press-scale;
@@ -2968,6 +3076,8 @@ export component SwagInput inherits VerticalLayout {
             enabled: root.enabled; animated: root.animated;
             hovered: root.hover-effect && jelly-input-events.has-hover;
             pressed: jelly-input-events.pressed;
+            gestures-enabled: true;
+            outset: true;
             pointer-x: jelly-input-events.pointer.x;
             pointer-y: jelly-input-events.pointer.y;
             radius: field.border-radius; tint: root.jelly-color;

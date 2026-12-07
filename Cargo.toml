@@ -6,7 +6,7 @@ publish = false
 links = "swagui"
 description = "Slint UI components for Rust"
 repository = "https://github.com/jxbc/SwagUI"
-include = ["Cargo.toml", "build.rs", "src/lib.rs", "ui/swag.slint", "ui/icons.slint", "assets/fonts/**", "assets/icons/**", "README.md", "SKILL.md"]
+include = ["Cargo.toml", "build.rs", "src/lib.rs", "ui/swag.slint", "ui/icons.slint", "assets/fonts/**", "assets/icons/**", "README.md", "SKILL.md", "docs/**/*.md", "docs/screenshots/swag-ui.png", "docs/screenshots/inputs.png"]
 
 [workspace]
 members = ["examples/gallery", "examples/quickstart"]

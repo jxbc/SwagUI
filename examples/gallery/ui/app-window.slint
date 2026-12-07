@@ -344,6 +344,8 @@ export component AppWindow inherits Window {
     default-font-size: SwagTheme.font-size;
     in property <[string]> search-suggestions;
     callback search-edited(string);
+    private property <{ open: bool, index: int, x: length, y: length, width: length }> search-popup-state;
+    private property <int> search-selection: -1;
     in property <[MynaIcon]> icon-items;
     callback icon-search-edited(string);
     private property <bool> controls-enabled: true;
@@ -354,6 +356,7 @@ export component AppWindow inherits Window {
     private property <bool> chip-visible: true;
     private property <bool> demo-loading: false;
     private property <int> demo-progress: 62;
+    private property <float> volume: 38;
     private property <[SwagNavigationItem]> navigation-items: [
         { id: "home", text: "Home", icon: MynaIcons.home },
         { id: "search", text: "Search", icon: MynaIcons.search },
@@ -628,7 +631,6 @@ export component AppWindow inherits Window {
             }
 
             jelly-section := SwagLazy {
-                keep-alive: true;
                 if jelly-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Jelly"; }
@@ -650,7 +652,6 @@ export component AppWindow inherits Window {
             }
 
             tabs-section := SwagLazy {
-                keep-alive: true;
                 if tabs-section.active: HorizontalLayout {
                     spacing: 28px;
 
@@ -675,7 +676,6 @@ export component AppWindow inherits Window {
             }
 
             liquid-tabs-section := SwagLazy {
-                keep-alive: true;
                 if liquid-tabs-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Liquid tabs"; }
@@ -688,7 +688,6 @@ export component AppWindow inherits Window {
             }
 
             navigation-section := SwagLazy {
-                keep-alive: true;
                 if navigation-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Navigation bar"; }
@@ -719,129 +718,139 @@ export component AppWindow inherits Window {
                 }
             }
 
-            VerticalLayout {
-                spacing: 16px;
-                SectionTitle { text: "Inputs"; }
+            inputs-section := SwagLazy {
+                if inputs-section.active: VerticalLayout {
+                    spacing: 16px;
+                    SectionTitle { text: "Inputs"; }
 
-                HorizontalLayout {
-                    spacing: 20px;
-                    alignment: start;
+                    HorizontalLayout {
+                        spacing: 20px;
+                        alignment: start;
 
-                    SwagInput {
-                        width: root.column-width;
-                        label: "Search";
-                        placeholder: "Search anything";
-                        icon: MynaIcons.search;
-                        enabled: root.controls-enabled;
-                    }
-                    SwagInput {
-                        width: root.column-width;
-                        label: "Project name";
-                        text: "SwagUI";
-                        enabled: root.controls-enabled;
-                    }
-                    SwagInput {
-                        width: root.column-width;
-                        label: "Email";
-                        text: "hello@";
-                        error: "Enter a valid email";
-                        enabled: root.controls-enabled;
-                    }
-                }
-
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 20px;
-
-                    dynamic-search := SwagInput {
-                        width: root.column-width;
-                        label: "Dynamic search";
-                        placeholder: "Search components";
-                        icon: MynaIcons.search;
-                        enabled: root.controls-enabled;
-                        suggestions: root.search-suggestions;
-                        edited(query) => { root.search-edited(query); }
+                        SwagInput {
+                            width: root.column-width;
+                            label: "Search";
+                            placeholder: "Search anything";
+                            icon: MynaIcons.search;
+                            enabled: root.controls-enabled;
+                        }
+                        SwagInput {
+                            width: root.column-width;
+                            label: "Project name";
+                            text: "SwagUI";
+                            enabled: root.controls-enabled;
+                        }
+                        SwagInput {
+                            width: root.column-width;
+                            label: "Email";
+                            text: "hello@";
+                            error: "Enter a valid email";
+                            enabled: root.controls-enabled;
+                        }
                     }
 
-                    SwagTextArea {
-                        width: root.column-width * 2 + 20px;
-                        label: "Textarea";
-                        placeholder: "Write a message";
-                        enabled: root.controls-enabled;
-                    }
-                }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 20px;
 
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 20px;
+                        dynamic-search := SwagInput {
+                            width: root.column-width;
+                            label: "Dynamic search";
+                            placeholder: "Search components";
+                            icon: MynaIcons.search;
+                            enabled: root.controls-enabled;
+                            suggestions: root.search-suggestions;
+                            private property <{ open: bool, index: int, x: length, y: length, width: length }> popup-state: { open: self.show-suggestions, index: self.suggestion-index, x: self.suggestions-x, y: self.suggestions-y, width: self.suggestions-width };
+                            private property <int> pending-selection: root.search-selection;
+                            changed popup-state => { root.search-popup-state = self.popup-state; }
+                            changed pending-selection => {
+                                if self.pending-selection >= 0 {
+                                    self.select-suggestion(self.pending-selection);
+                                    root.search-selection = -1;
+                                }
+                            }
+                            edited(query) => { root.search-edited(query); }
+                        }
 
-                    SwagKeyCodeInput {
-                        width: root.column-width;
-                        label: "Key code";
-                        count: 3;
-                        mode: number;
-                        enabled: root.controls-enabled;
+                        SwagTextArea {
+                            width: root.column-width * 2 + 20px;
+                            label: "Textarea";
+                            placeholder: "Write a message";
+                            enabled: root.controls-enabled;
+                        }
                     }
 
-                    SwagMaskedInput {
-                        width: root.column-width;
-                        label: "Phone number";
-                        mask: "XXX-XXX-XXX";
-                        enabled: root.controls-enabled;
-                    }
-                    SwagInput {
-                        width: root.column-width;
-                        label: "Password";
-                        placeholder: "Enter password";
-                        type: password;
-                        enabled: root.controls-enabled;
-                    }
-                }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 20px;
 
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 20px;
+                        SwagKeyCodeInput {
+                            width: root.column-width;
+                            label: "Key code";
+                            count: 3;
+                            mode: number;
+                            enabled: root.controls-enabled;
+                        }
 
-                    SwagSelect {
-                        width: root.column-width;
-                        label: "Select";
-                        placeholder: "Choose a role";
-                        options: ["Designer", "Developer", "Product manager", "Researcher", "Writer", "Marketing", "Other"];
-                        enabled: root.controls-enabled;
+                        SwagMaskedInput {
+                            width: root.column-width;
+                            label: "Phone number";
+                            mask: "XXX-XXX-XXX";
+                            enabled: root.controls-enabled;
+                        }
+                        SwagInput {
+                            width: root.column-width;
+                            label: "Password";
+                            placeholder: "Enter password";
+                            type: password;
+                            enabled: root.controls-enabled;
+                        }
                     }
-                    SwagMultiSelect {
-                        width: root.column-width;
-                        label: "Multi-select";
-                        placeholder: "Choose technologies";
-                        options: ["Rust", "Slint", "TypeScript", "JavaScript", "Python", "C++", "Go", "Swift"];
-                        selected-indices: [0, 1];
-                        enabled: root.controls-enabled;
+
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 20px;
+
+                        SwagSelect {
+                            width: root.column-width;
+                            label: "Select";
+                            placeholder: "Choose a role";
+                            options: ["Designer", "Developer", "Product manager", "Researcher", "Writer", "Marketing", "Other"];
+                            enabled: root.controls-enabled;
+                        }
+                        SwagMultiSelect {
+                            width: root.column-width;
+                            label: "Multi-select";
+                            placeholder: "Choose technologies";
+                            options: ["Rust", "Slint", "TypeScript", "JavaScript", "Python", "C++", "Go", "Swift"];
+                            selected-indices: [0, 1];
+                            enabled: root.controls-enabled;
+                        }
+                        SwagInput {
+                            width: root.column-width;
+                            label: "Password with toggle";
+                            placeholder: "Enter password";
+                            type: password;
+                            with-eye-hide: true;
+                            enabled: root.controls-enabled;
+                        }
                     }
-                    SwagInput {
-                        width: root.column-width;
-                        label: "Password with toggle";
-                        placeholder: "Enter password";
-                        type: password;
-                        with-eye-hide: true;
-                        enabled: root.controls-enabled;
-                    }
-                }
-                HorizontalLayout {
-                    alignment: start;
-                    SwagMultiSelect {
-                        width: root.column-width;
-                        label: "Multi-select with badges";
-                        placeholder: "Choose technologies";
-                        options: ["Rust", "Slint", "TypeScript", "JavaScript", "Python", "C++", "Go", "Swift"];
-                        selected-indices: [0, 1];
-                        show-badges: true;
-                        enabled: root.controls-enabled;
+                    HorizontalLayout {
+                        alignment: start;
+                        SwagMultiSelect {
+                            width: root.column-width;
+                            label: "Multi-select with badges";
+                            placeholder: "Choose technologies";
+                            options: ["Rust", "Slint", "TypeScript", "JavaScript", "Python", "C++", "Go", "Swift"];
+                            selected-indices: [0, 1];
+                            show-badges: true;
+                            enabled: root.controls-enabled;
+                        }
                     }
                 }
             }
 
             rounded-inputs-section := SwagLazy {
-                keep-alive: true;
                 if rounded-inputs-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Rounded inputs"; }
@@ -861,7 +870,6 @@ export component AppWindow inherits Window {
             }
 
             collapse-section := SwagLazy {
-                keep-alive: true;
                 if collapse-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Collapse"; }
@@ -887,7 +895,6 @@ export component AppWindow inherits Window {
             }
 
             files-section := SwagLazy {
-                keep-alive: true;
                 if files-section.active: VerticalLayout {
                     spacing: 16px;
                     HorizontalLayout {
@@ -908,7 +915,6 @@ export component AppWindow inherits Window {
             }
 
             choices-section := SwagLazy {
-                keep-alive: true;
                 if choices-section.active: HorizontalLayout {
                     spacing: 28px;
 
@@ -936,7 +942,6 @@ export component AppWindow inherits Window {
             }
 
             switchers-section := SwagLazy {
-                keep-alive: true;
                 if switchers-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Switchers"; }
@@ -992,25 +997,27 @@ export component AppWindow inherits Window {
             Rectangle { height: 1px; background: #222020; }
 
 
-            VerticalLayout {
-                spacing: 16px;
-                SectionTitle { text: "Sliders and numbers"; }
-                HorizontalLayout {
-                    spacing: 20px;
-                    VerticalLayout {
-                        width: root.column-width; spacing: 8px;
-                        HorizontalLayout { Caption { text: "Slider"; horizontal-stretch: 1; } Caption { text: "\{round(volume-slider.value)}%"; } }
-                        volume-slider := SwagSlider { value: 38; label: "Volume"; enabled: root.controls-enabled; }
-                    }
-                    VerticalLayout {
-                        width: root.column-width; spacing: 8px;
-                        HorizontalLayout { Caption { text: "Liquid slider"; horizontal-stretch: 1; } Caption { text: "\{round(liquid-level.value)}%"; } }
-                        liquid-level := liquid-slider { value: 65; step: 0; label: "Brightness"; enabled: root.controls-enabled; }
-                    }
-                    VerticalLayout {
-                        width: root.column-width; spacing: 8px;
-                        Caption { text: "Number input"; }
-                        SwagNumberInput { minimum: 0; maximum: 100; value: 24; enabled: root.controls-enabled; }
+            sliders-section := SwagLazy {
+                if sliders-section.active: VerticalLayout {
+                    spacing: 16px;
+                    SectionTitle { text: "Sliders and numbers"; }
+                    HorizontalLayout {
+                        spacing: 20px;
+                        VerticalLayout {
+                            width: root.column-width; spacing: 8px;
+                            HorizontalLayout { Caption { text: "Slider"; horizontal-stretch: 1; } Caption { text: "\{round(root.volume)}%"; } }
+                            SwagSlider { value <=> root.volume; label: "Volume"; enabled: root.controls-enabled; }
+                        }
+                        VerticalLayout {
+                            width: root.column-width; spacing: 8px;
+                            HorizontalLayout { Caption { text: "Liquid slider"; horizontal-stretch: 1; } Caption { text: "\{round(liquid-level.value)}%"; } }
+                            liquid-level := liquid-slider { value: 65; step: 0; label: "Brightness"; enabled: root.controls-enabled; }
+                        }
+                        VerticalLayout {
+                            width: root.column-width; spacing: 8px;
+                            Caption { text: "Number input"; }
+                            SwagNumberInput { minimum: 0; maximum: 100; value: 24; enabled: root.controls-enabled; }
+                        }
                     }
                 }
             }
@@ -1050,7 +1057,6 @@ export component AppWindow inherits Window {
             }
 
             chips-section := SwagLazy {
-                keep-alive: true;
                 if chips-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Badges and chips"; }
@@ -1103,7 +1109,6 @@ export component AppWindow inherits Window {
             }
 
             lists-section := SwagLazy {
-                keep-alive: true;
                 if lists-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Lists and tables"; }
@@ -1138,7 +1143,6 @@ export component AppWindow inherits Window {
             }
 
             tree-section := SwagLazy {
-                keep-alive: true;
                 if tree-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Tree and pickers"; }
@@ -1275,86 +1279,100 @@ export component AppWindow inherits Window {
 
             Rectangle { height: 1px; background: #222020; }
 
-            VerticalLayout {
-                spacing: 16px;
-                SectionTitle { text: "Modals"; }
+            modals-section := SwagLazy {
+                if modals-section.active: VerticalLayout {
+                    private property <bool> modal-open: modal.open;
+                    changed modal-open => {
+                        if self.modal-open { return; }
+                        if root.small-modal {
+                            if root.modal-example == 0 { small-default-modal-button.focus(); }
+                            else if root.modal-example == 1 { small-confirmation-modal-button.focus(); }
+                            else { small-danger-modal-button.focus(); }
+                        }
+                        else if root.modal-example == 0 { default-modal-button.focus(); }
+                        else if root.modal-example == 1 { confirmation-modal-button.focus(); }
+                        else { danger-modal-button.focus(); }
+                    }
+                    spacing: 16px;
+                    SectionTitle { text: "Modals"; }
 
-                Caption { text: "Regular"; }
+                    Caption { text: "Regular"; }
 
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 12px;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 12px;
 
-                    default-modal-button := SwagButton { api-name: "SwagModal";
-                        text: "Default";
-                        enabled: root.controls-enabled;
-                        clicked => {
-                            root.small-modal = false;
-                            root.modal-example = 0;
-                            modal.open = true;
+                        default-modal-button := SwagButton { api-name: "SwagModal";
+                            text: "Default";
+                            enabled: root.controls-enabled;
+                            clicked => {
+                                root.small-modal = false;
+                                root.modal-example = 0;
+                                modal.open = true;
+                            }
+                        }
+                        confirmation-modal-button := SwagButton { api-name: "SwagModal";
+                            text: "Confirmation";
+                            kind: success;
+                            enabled: root.controls-enabled;
+                            clicked => {
+                                root.small-modal = false;
+                                root.modal-example = 1;
+                                modal.open = true;
+                            }
+                        }
+                        danger-modal-button := SwagButton { api-name: "SwagModal";
+                            text: "Danger";
+                            kind: danger;
+                            enabled: root.controls-enabled;
+                            clicked => {
+                                root.small-modal = false;
+                                root.modal-example = 2;
+                                modal.open = true;
+                            }
                         }
                     }
-                    confirmation-modal-button := SwagButton { api-name: "SwagModal";
-                        text: "Confirmation";
-                        kind: success;
-                        enabled: root.controls-enabled;
-                        clicked => {
-                            root.small-modal = false;
-                            root.modal-example = 1;
-                            modal.open = true;
-                        }
-                    }
-                    danger-modal-button := SwagButton { api-name: "SwagModal";
-                        text: "Danger";
-                        kind: danger;
-                        enabled: root.controls-enabled;
-                        clicked => {
-                            root.small-modal = false;
-                            root.modal-example = 2;
-                            modal.open = true;
-                        }
-                    }
-                }
 
-                Caption { text: "Small"; }
+                    Caption { text: "Small"; }
 
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 12px;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 12px;
 
-                    small-default-modal-button := SwagButton { api-name: "SwagModal";
-                        text: "Default";
-                        icon: MynaIcons.check;
-                        size: small;
-                        enabled: root.controls-enabled;
-                        clicked => {
-                            root.small-modal = true;
-                            root.modal-example = 0;
-                            modal.open = true;
+                        small-default-modal-button := SwagButton { api-name: "SwagModal";
+                            text: "Default";
+                            icon: MynaIcons.check;
+                            size: small;
+                            enabled: root.controls-enabled;
+                            clicked => {
+                                root.small-modal = true;
+                                root.modal-example = 0;
+                                modal.open = true;
+                            }
                         }
-                    }
-                    small-confirmation-modal-button := SwagButton { api-name: "SwagModal";
-                        text: "Confirmation";
-                        icon: MynaIcons.check;
-                        size: small;
-                        kind: success;
-                        enabled: root.controls-enabled;
-                        clicked => {
-                            root.small-modal = true;
-                            root.modal-example = 1;
-                            modal.open = true;
+                        small-confirmation-modal-button := SwagButton { api-name: "SwagModal";
+                            text: "Confirmation";
+                            icon: MynaIcons.check;
+                            size: small;
+                            kind: success;
+                            enabled: root.controls-enabled;
+                            clicked => {
+                                root.small-modal = true;
+                                root.modal-example = 1;
+                                modal.open = true;
+                            }
                         }
-                    }
-                    small-danger-modal-button := SwagButton { api-name: "SwagModal";
-                        text: "Danger";
-                        icon: MynaIcons.trash;
-                        size: small;
-                        kind: danger;
-                        enabled: root.controls-enabled;
-                        clicked => {
-                            root.small-modal = true;
-                            root.modal-example = 2;
-                            modal.open = true;
+                        small-danger-modal-button := SwagButton { api-name: "SwagModal";
+                            text: "Danger";
+                            icon: MynaIcons.trash;
+                            size: small;
+                            kind: danger;
+                            enabled: root.controls-enabled;
+                            clicked => {
+                                root.small-modal = true;
+                                root.modal-example = 2;
+                                modal.open = true;
+                            }
                         }
                     }
                 }
@@ -1629,19 +1647,19 @@ export component AppWindow inherits Window {
     playback-sheet := SwagBottomSheet {
         title: "Playback"; panel-extent: 300px;
         Caption { text: "Volume"; }
-        SwagSlider { value <=> volume-slider.value; label: "Volume"; }
+        SwagSlider { value <=> root.volume; label: "Volume"; }
         SwagCheckBox { text: "Spatial audio"; }
         SwagButton { text: "Done"; kind: blue; clicked => { playback-sheet.close(); } }
     }
 
     SwagSearchPopup {
-        open: dynamic-search.show-suggestions && !modal.open && dynamic-search.suggestions-y > 0px && dynamic-search.suggestions-y < root.height;
+        open: inputs-section.active && root.search-popup-state.open && !modal.open && root.search-popup-state.y > 0px && root.search-popup-state.y < root.height;
         suggestions: root.search-suggestions;
-        current-index: dynamic-search.suggestion-index;
-        anchor-x: dynamic-search.suggestions-x;
-        anchor-y: dynamic-search.suggestions-y;
-        anchor-width: dynamic-search.suggestions-width;
-        selected(index) => { dynamic-search.select-suggestion(index); }
+        current-index: root.search-popup-state.index;
+        anchor-x: root.search-popup-state.x;
+        anchor-y: root.search-popup-state.y;
+        anchor-width: root.search-popup-state.width;
+        selected(index) => { root.search-selection = index; }
     }
 
     SwagAlert {
@@ -1673,15 +1691,6 @@ export component AppWindow inherits Window {
         confirmed => {
             root.last-action = root.modal-example == 0 ? "Done" : root.modal-example == 1 ? "Saved" : "Deleted";
         }
-        closed => {
-            if root.small-modal {
-                if root.modal-example == 0 { small-default-modal-button.focus(); }
-                else if root.modal-example == 1 { small-confirmation-modal-button.focus(); }
-                else { small-danger-modal-button.focus(); }
-            }
-            else if root.modal-example == 0 { default-modal-button.focus(); }
-            else if root.modal-example == 1 { confirmation-modal-button.focus(); }
-            else { danger-modal-button.focus(); }
-        }
+
     }
 }

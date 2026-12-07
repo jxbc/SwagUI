@@ -5,7 +5,7 @@ description: Build and extend Rust desktop interfaces with the SwagUI Slint comp
 
 # SwagUI
 
-Read the application's existing `.slint` files and `build.rs` before changing its UI. The public API lives in [ui/swag.slint](ui/swag.slint), with examples and parameter tables in [README.md](README.md). The library initializes its Rust callbacks automatically. Keep Slint at the version pinned in `Cargo.toml` because the event and tooltip adapters use its internal item API.
+Read the application's existing `.slint` files and `build.rs` before changing its UI. The public API lives in [ui/swag.slint](ui/swag.slint), with examples and parameter tables in the [component documentation](README.md#components). The library initializes its Rust callbacks automatically. Keep Slint at the version pinned in `Cargo.toml` because the event and tooltip adapters use its internal item API.
 
 ## Start with an existing layout
 
@@ -86,9 +86,9 @@ Use the existing controls and their Jelly parameters rather than creating separa
 
 `jelly-color` sets the button/input/checkbox surface fill. `jelly-blur` defaults to 0px on those surfaces and to `SwagTheme.jelly-blur` (8px) on held tab indicators and switcher thumbs. Held indicators use 10% opacity, not 90% opacity. `jelly-strength` adjusts deformation; use values from 0 to 2. Preserve `animated: false`, disabled, read-only, focus and validation behavior.
 
-Distinguish switcher taps from holding: taps hop across without enlarging the thumb; holding for `jelly-hold-delay` (120ms) starts gradual expansion. Buttons and inputs indent locally under the click and propagate a damped wave through their outline.
+Distinguish switcher taps from holding: taps hop across without enlarging the thumb; holding for `jelly-hold-delay` (120ms) starts gradual expansion. Buttons indent on click. Inputs bulge outward on hover and click, with a click wave; preserve dragging, release recoil and native selection. Jelly switchers respond to hover with a slight outward track deformation and an anchored elastic thumb.
 
-Keep animation finite: pointer glow and deformation respond to state changes, the click wave stops after 760ms, and release overshoot settles within 720ms. Do not add an always-running timer or an unconditional `animation-tick()` binding. Keep backdrop blur localized and verify it with the FemtoVG preview rather than assuming a software snapshot proves blur.
+Keep animation finite: pointer glow and deformation respond to state changes, the click wave stops after 760ms, and drag release settles within 980ms. Do not add an always-running timer or an unconditional `animation-tick()` binding. Keep backdrop blur localized and verify it with the FemtoVG preview rather than assuming a software snapshot proves blur.
 
 ## Animate any content
 
