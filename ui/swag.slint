@@ -80,6 +80,7 @@ export component FormData inherits Rectangle {
 export global SwagConfig {
     in-out property <bool> lazy-rendering: true;
     in-out property <length> render-margin: 200px;
+    in-out property <length> render-retain-margin: 100px;
 }
 
 export global SwagTheme {
@@ -349,23 +350,21 @@ export component SwagEvents inherits Rectangle {
 export component SwagLazy inherits Rectangle {
     in property <bool> enabled: SwagConfig.lazy-rendering;
     in property <length> preload: SwagConfig.render-margin;
+    in property <length> retain-margin: SwagConfig.render-retain-margin;
     in property <length> estimated-height: 0px;
     in property <bool> keep-alive: false;
     out property <bool> active: !root.enabled || (root.measured-height <= 0px && root.estimated-height <= 0px) || observer.on-lazy-screen || (root.keep-alive && root.visited);
     private property <length> measured-height: 0px;
     private property <bool> visited: false;
+    private property <bool> retained: false;
     height: root.active ? max(1px, content.min-height) : max(1px, root.measured-height > 0px ? root.measured-height : root.estimated-height);
     vertical-stretch: 0;
-    changed width => {
-        if !root.active && root.estimated-height <= 0px { root.measured-height = 0px; }
-    }
-
     observer := SwagEvents {
         x: 0px; y: 0px; width: root.width; height: root.height;
         lazy-screen-enabled: root.enabled;
-        lazy-margin: root.preload;
+        lazy-margin: max(0px, root.preload) + (root.retained ? max(0px, root.retain-margin) : 0px);
         lazy-once: root.keep-alive;
-        onLazyScreen(state) => { if state { root.visited = true; } }
+        onLazyScreen(state) => { root.retained = state; if state { root.visited = true; } }
     }
     content := VerticalLayout {
         x: 0px; y: 0px; width: root.width; height: root.height;
@@ -465,6 +464,7 @@ component JellyPulse inherits Rectangle {
 }
 
 component JellyContour inherits Path {
+    clip: true;
     in property <length> surface-width;
     in property <length> surface-height;
     in property <length> radius;
@@ -665,7 +665,7 @@ component JellySurface inherits Rectangle {
     pulse := JellyPulse { enabled: root.enabled && root.animated; duration: 760ms; }
     recoil := JellyPulse { enabled: root.enabled && root.animated && root.gestures-enabled; duration: 980ms; }
     repeat-window := Timer { interval: 320ms; running: false; triggered => { repeat-window.stop(); root.repeat-ready = false; } }
-    if root.blur > 0px: Rectangle {
+    Rectangle {
         x: root.tug-x * (root.tug-x >= 0px ? 0.18 : 0.83);
         y: root.tug-y * (root.tug-y >= 0px ? 0.18 : 0.83);
         width: root.width + abs(root.tug-x) * 0.65;
@@ -753,7 +753,17 @@ export struct SwagDate { year: int, month: int, day: int }
 export struct SwagCalendarDay { date: SwagDate, in-month: bool }
 export struct SwagTime { hour: int, minute: int }
 
+export enum ChartKind { line, area, step, steam, bars, horizontal-bars, scatter, donut }
+export struct SwagChartSeries { name: string, values: [float], tint: color }
+export struct SwagChartSample { x: float, y: float, width: float, height: float, value: float, valid: bool, index: int, label: string, start: float, end: float }
+export struct SwagChartShape { line: string, area: string, tint: color, name: string, points: [SwagChartSample] }
+export struct SwagChartTick { position: float, text: string }
+export struct SwagChartGeometry { shapes: [SwagChartShape], samples: [SwagChartSample], ticks: [SwagChartTick], labels: [SwagChartTick], count: int }
+export struct SwagChartOptions { kind: ChartKind, width: float, height: float, minimum: float, maximum: float, auto-range: bool, include-zero: bool, smooth: bool, downsample: bool, tint: color }
+
 export global WidgetLogic {
+    pure callback chart-index([SwagChartSample], float) -> int;
+    pure callback chart([SwagChartSeries], [float], [string], SwagChartOptions) -> SwagChartGeometry;
     in-out property <int> context-target;
     in-out property <int> context-sequence;
     in-out property <length> context-x;
@@ -1856,15 +1866,16 @@ export component SwagTabs inherits Rectangle {
         border-radius: self.height / 2;
         background: root.liquid ? transparent : root.enabled ? SwagTheme.tabs-indicator : SwagTheme.muted;
         animate background { duration: root.animated ? (root.liquid && root.pressed-index < 0 ? 160ms : 0ms) : 0ms; }
-        if root.jelly && (root.press-amount > 0.001 || abs(root.pull-x) + abs(root.pull-y) > 0.01px) && root.jelly-blur > 0px: Rectangle {
+        Rectangle {
             x: min(root.pull-x, 0px) * 0.9 + max(root.pull-x, 0px) * 0.2;
             y: min(root.pull-y, 0px) * 0.8 + max(root.pull-y, 0px) * 0.18;
             width: parent.width + abs(root.pull-x) * 0.7;
             height: parent.height + abs(root.pull-y) * 0.62;
             border-radius: self.height / 2;
-            backdrop-blur: root.jelly-blur * root.effective-scale;
+            backdrop-blur: root.jelly && (root.press-amount > 0.001 || abs(root.pull-x) + abs(root.pull-y) > 0.01px) ? root.jelly-blur * root.effective-scale : 0px;
         }
         if root.liquid: Path {
+            clip: root.jelly;
             private property <float> w: parent.width / (1px * root.effective-scale);
             private property <float> h: parent.height / (1px * root.effective-scale);
             private property <float> r: self.h / 2;
@@ -2339,22 +2350,17 @@ component SwitcherBase inherits Rectangle {
                 border-radius: parent.border-radius;
                 backdrop-blur: root.jelly ? 0px : 10px * root.effective-scale;
 
-                if root.jelly: Rectangle {
+                Rectangle {
                     x: (min(root.normalized-pull-x, 0) * 0.36 + max(root.normalized-pull-x, 0) * 0.2 + root.body-activity) * 1px * root.effective-scale;
                     y: (root.body-activity + min(root.normalized-pull-y, 0) * 0.32 + max(root.normalized-pull-y, 0) * 0.22 - root.hover-top) * 1px * root.effective-scale;
                     width: (68 + abs(root.normalized-pull-x) * 0.16 - root.body-activity * 2) * 1px * root.effective-scale;
                     height: (36 + abs(root.normalized-pull-y) * 0.1 - root.body-activity * 2 + root.hover-top + root.hover-bottom) * 1px * root.effective-scale;
                     border-radius: self.height / 2;
-                    private property <length> glow-x: root.hover-x * 1px * root.effective-scale - self.x;
-                    private property <length> glow-y: root.hover-y * 1px * root.effective-scale - self.y;
-                    background: root.visual-checked ? (root.enabled && touch.has-hover ? SwagTheme.white.with-alpha(0.21960784) : SwagTheme.white.with-alpha(0.18823529)) : root.enabled && touch.has-hover ? SwagTheme.white.with-alpha(0.1254902) : SwagTheme.white.with-alpha(0.09411765);
-                    border-color: @radial-gradient(circle 34px * root.effective-scale at self.glow-x self.glow-y, SwagTheme.white.with-alpha(root.hover-amount * 0.65), SwagTheme.white.with-alpha(root.hover-amount * 0.04));
-                    border-width: 1px * root.effective-scale;
-                    backdrop-blur: root.jelly-blur * root.effective-scale;
-                    animate background { duration: root.animated ? 160ms : 0ms; }
+                    backdrop-blur: root.jelly ? root.jelly-blur * root.effective-scale : 0px;
                 }
 
-                if !root.jelly: Path {
+                Path {
+                    clip: root.jelly;
                     private property <float> top: root.body-activity + min(root.normalized-pull-y, 0) * 0.32 + max(root.normalized-pull-y, 0) * 0.22;
                     private property <float> bottom: 36 - root.body-activity + max(root.normalized-pull-y, 0) * 0.32 + min(root.normalized-pull-y, 0) * 0.22;
                     private property <float> left: min(root.normalized-pull-x, 0) * 0.36 + max(root.normalized-pull-x, 0) * 0.2 + root.body-activity;
@@ -2440,22 +2446,18 @@ component SwitcherBase inherits Rectangle {
                 background: root.style == SwitcherStyle.liquid ? transparent : root.style == SwitcherStyle.android ? (root.checked ? SwagTheme.android-thumb-on : SwagTheme.android-thumb-off) : root.style == SwitcherStyle.swag ? @linear-gradient(180deg, SwagTheme.white, SwagTheme.swag-thumb-end) : SwagTheme.white;
                 animate background { duration: root.animated ? 160ms : 0ms; }
 
-                if root.style == SwitcherStyle.liquid && root.jelly: Rectangle {
-                    width: parent.width; height: parent.height;
-                    x: root.normalized-pull-x * root.thumb-size / 48;
-                    y: root.normalized-pull-y * root.thumb-size / 48;
-                    border-radius: self.height / 2;
-                    transform-origin: { x: self.width / 2, y: self.height / 2 };
-                    transform-scale-x: (1 + root.pull-distance / 24) * 100%;
-                    transform-rotation: root.pull-distance > 0.001 ? atan2(root.normalized-pull-y, root.normalized-pull-x) : 0deg;
-                    background: root.liquid-pressed ? SwagTheme.white.with-alpha(0.1) : root.visual-checked ? @linear-gradient(140deg, SwagTheme.white.with-alpha(0.87843137), SwagTheme.white.with-alpha(0.62745098)) : @linear-gradient(140deg, SwagTheme.white.with-alpha(0.59607843), SwagTheme.white.with-alpha(0.37647059));
-                    border-color: SwagTheme.white.with-alpha(0.32);
-                    border-width: root.liquid-pressed ? 1px * root.effective-scale : 0px;
-                    backdrop-blur: root.body-activity > 0.001 || root.pull-distance > 0.001 ? root.jelly-blur * root.effective-scale : 0px;
-                    animate background { duration: root.animated ? (root.liquid-pressed ? 0ms : 160ms) : 0ms; }
+                Rectangle {
+                    private property <float> press-scale: root.effective-scale * (1 + root.body-activity * 0.65);
+                    x: parent.width / 2 + (min(root.normalized-pull-x, 0) - 12) * 1px * self.press-scale;
+                    y: parent.height / 2 + (min(root.normalized-pull-y, 0) - 12) * 1px * self.press-scale;
+                    width: (24 + abs(root.normalized-pull-x)) * 1px * self.press-scale;
+                    height: (24 + abs(root.normalized-pull-y)) * 1px * self.press-scale;
+                    border-radius: min(self.width, self.height) / 2;
+                    backdrop-blur: root.jelly && (root.body-activity > 0.001 || root.pull-distance > 0.001) ? root.jelly-blur * root.effective-scale : 0px;
                 }
 
-                if root.style == SwitcherStyle.liquid && !root.jelly: Path {
+                if root.style == SwitcherStyle.liquid: Path {
+                    clip: root.jelly;
                     private property <float> press-scale: root.effective-scale * (1 + root.body-activity * (root.jelly ? 0.65 : 0.08));
                     x: parent.width / 2 - 42px * self.press-scale;
                     y: parent.height / 2 - 42px * self.press-scale;
@@ -4366,4 +4368,150 @@ export component SwagTimePicker inherits Rectangle {
     SwagApiHint { name: root.api-name; api-enabled: root.api-help;
         if root.name != "": FormField { name: root.name; kind: SwagFieldKind.time; value: WidgetLogic.time-label(root.value); field-enabled: root.enabled; }
     }
+}
+
+export component SwagChart inherits Rectangle {
+    in property <[float]> data;
+    in property <[SwagChartSeries]> series;
+    in property <[string]> labels;
+    in property <ChartKind> kind: ChartKind.area;
+    in property <color> tint: SwagTheme.accent;
+    in property <bool> smooth: true;
+    in property <bool> downsample: true;
+    in property <bool> auto-range: true;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <bool> include-zero: root.kind != ChartKind.line && root.kind != ChartKind.scatter;
+    in property <bool> show-grid: true;
+    in property <bool> show-axes: true;
+    in property <bool> show-points: false;
+    in property <bool> show-tooltip: true;
+    in property <bool> show-legend: true;
+    in property <bool> interactive: true;
+    in property <length> line-width: 2px;
+    in property <float> fill-opacity: 0.35;
+    in property <string> unit;
+    in property <string> api-name: "SwagChart";
+    in property <bool> api-help: true;
+    private property <int> candidate-index: !touch.has-hover || !root.interactive || root.geometry.count <= 0 ? -1 : clamp(root.kind == ChartKind.horizontal-bars ? floor(touch.mouse-y / max(1px, plot.height) * root.geometry.count) : root.kind == ChartKind.bars || root.kind == ChartKind.steam ? floor(touch.mouse-x / max(1px, plot.width) * root.geometry.count) : round(touch.mouse-x / max(1px, plot.width) * (root.geometry.count - 1)), 0, root.geometry.count - 1);
+    out property <int> hovered-index: root.kind == ChartKind.donut ? (touch.has-hover && root.interactive ? root.donut-index : -1) : root.candidate-index >= 0 && root.candidate-index < root.geometry.samples.length && root.geometry.samples[root.candidate-index].valid ? root.candidate-index : -1;
+    callback selected(int, float);
+    callback hovered(int, float);
+    private property <bool> legend: root.show-legend && root.series.length > 1 && root.kind != ChartKind.donut && root.series[0].name != "";
+    private property <bool> axes: root.show-axes && root.kind != ChartKind.donut;
+    private property <SwagChartGeometry> geometry: WidgetLogic.chart(root.series, root.data, root.labels, { kind: root.kind, width: plot.width / 1px, height: plot.height / 1px, minimum: root.minimum, maximum: root.maximum, auto-range: root.auto-range, include-zero: root.include-zero, smooth: root.smooth, downsample: root.downsample, tint: root.tint });
+    private property <float> hover-value: root.hovered-index >= 0 && root.hovered-index < root.geometry.samples.length ? root.geometry.samples[root.hovered-index].value : 0;
+    private property <string> hover-label: root.hovered-index >= 0 && root.hovered-index < root.geometry.samples.length ? root.geometry.samples[root.hovered-index].label : "";
+    private property <float> angle: atan2((touch.mouse-y - plot.height / 2) / 1px, (touch.mouse-x - plot.width / 2) / 1px) / 1deg;
+    private property <float> turn: mod(root.angle + 450, 360) / 360;
+    private property <float> distance: sqrt(pow((touch.mouse-x - plot.width / 2) / 1px, 2) + pow((touch.mouse-y - plot.height / 2) / 1px, 2));
+    private property <int> donut-index: root.find-slice();
+    function find-slice() -> int {
+        let radius = min(plot.width, plot.height) / 2px - 3;
+        if root.distance < radius * 0.62 || root.distance > radius || root.geometry.samples.length == 0 { return -1; }
+        return WidgetLogic.chart-index(root.geometry.samples, root.turn);
+    }
+    changed hovered-index => { root.hovered(root.hovered-index, root.hover-value); }
+    min-width: 120px;
+    preferred-height: 220px;
+    horizontal-stretch: 1;
+    background: root.kind == ChartKind.steam ? (SwagTheme.light ? #edf4f8 : #101923) : transparent;
+    accessible-role: groupbox;
+    accessible-label: root.api-name;
+    for tick in root.geometry.ticks: Text {
+        visible: root.axes;
+        x: 0px; y: plot.y + tick.position * 1px - 7px;
+        width: 42px; height: 14px;
+        text: tick.text; color: SwagTheme.secondary; font-size: 11px;
+        horizontal-alignment: right;
+    }
+    for tick in root.geometry.labels: Text {
+        visible: root.axes;
+        x: clamp(plot.x + tick.position * 1px - self.width / 2, 0px, max(0px, root.width - self.width));
+        y: root.height - 19px;
+        width: min(70px, plot.width / 4); height: 16px;
+        text: tick.text; color: SwagTheme.secondary; font-size: 11px;
+        horizontal-alignment: center;
+    }
+    if root.legend: HorizontalLayout {
+        x: root.axes ? 50px : 5px; y: 0px; height: 22px;
+        spacing: 16px; alignment: start;
+        for shape in root.geometry.shapes: HorizontalLayout {
+            spacing: 6px; alignment: start;
+            Rectangle { y: 8px; width: 7px; height: 7px; border-radius: 2px; background: shape.tint; }
+            Text { text: shape.name; color: SwagTheme.secondary; font-size: 11px; vertical-alignment: center; }
+        }
+    }
+    plot := Rectangle {
+        x: root.axes ? 50px : 5px; y: root.legend ? 30px : 8px;
+        width: max(0px, root.width - self.x - (root.axes ? 20px : 5px));
+        height: max(0px, root.height - self.y - (root.axes ? 28px : 8px));
+        clip: false;
+        for tick in root.geometry.ticks: Rectangle {
+            visible: root.show-grid && root.kind != ChartKind.donut && root.kind != ChartKind.horizontal-bars;
+            y: tick.position * 1px; height: 1px; width: parent.width;
+            background: SwagTheme.foreground.with-alpha(0.07);
+        }
+        for tick in root.geometry.labels: Rectangle {
+            visible: root.show-grid && root.kind == ChartKind.horizontal-bars;
+            x: tick.position * 1px; width: 1px; height: parent.height;
+            background: SwagTheme.foreground.with-alpha(0.07);
+        }
+        for shape[series-index] in root.geometry.shapes: Rectangle {
+            width: parent.width; height: parent.height;
+            if shape.area != "": Path {
+                width: parent.width; height: parent.height;
+                fit: preserve; commands: shape.area; fill-rule: evenodd;
+                fill: root.kind == ChartKind.donut ? shape.tint : @linear-gradient(180deg, shape.tint.with-alpha(root.fill-opacity), shape.tint.with-alpha(0.015));
+            }
+            if root.kind == ChartKind.bars || root.kind == ChartKind.horizontal-bars || (root.kind == ChartKind.steam && series-index == 0): Rectangle {
+                width: parent.width; height: parent.height;
+                for point in shape.points: Rectangle {
+                    x: point.x * 1px; y: point.y * 1px;
+                    width: point.width * 1px; height: point.height * 1px;
+                    border-radius: root.kind == ChartKind.steam ? 0px : 3px;
+                    background: root.kind == ChartKind.steam ? shape.tint.with-alpha(0.75) : @linear-gradient(180deg, shape.tint, shape.tint.with-alpha(0.45));
+                    opacity: root.hovered-index < 0 || root.hovered-index == point.index ? 1 : 0.65;
+                }
+            }
+            if shape.line != "" && root.kind != ChartKind.bars && root.kind != ChartKind.horizontal-bars && root.kind != ChartKind.donut && root.kind != ChartKind.scatter && !(root.kind == ChartKind.steam && series-index == 0): Path {
+                width: parent.width; height: parent.height;
+                fit: preserve; commands: shape.line; fill: transparent;
+                stroke: shape.tint; stroke-width: root.line-width;
+                stroke-line-cap: round; stroke-line-join: round;
+            }
+            if (root.show-points || root.kind == ChartKind.scatter) && root.kind != ChartKind.donut && root.kind != ChartKind.bars && root.kind != ChartKind.horizontal-bars && root.kind != ChartKind.steam: Rectangle {
+                width: parent.width; height: parent.height;
+                for point in shape.points: Rectangle {
+                    visible: point.valid;
+                    x: point.x * 1px - 3px; y: point.y * 1px - 3px;
+                    width: 6px; height: 6px; border-radius: 3px;
+                    background: shape.tint;
+                }
+            }
+            if root.hovered-index >= 0 && root.hovered-index < shape.points.length && shape.points[root.hovered-index].valid && root.kind != ChartKind.bars && root.kind != ChartKind.horizontal-bars && root.kind != ChartKind.donut && !(root.kind == ChartKind.steam && series-index == 0): Rectangle {
+                x: shape.points[root.hovered-index].x * 1px - 4px;
+                y: shape.points[root.hovered-index].y * 1px - 4px;
+                width: 8px; height: 8px; border-radius: 4px;
+                background: shape.tint; border-width: 2px; border-color: SwagTheme.background;
+            }
+        }
+        touch := TouchArea {
+            enabled: root.interactive;
+            clicked => { if root.hovered-index >= 0 { root.selected(root.hovered-index, root.hover-value); } }
+        }
+    }
+    if root.show-tooltip && root.hovered-index >= 0: Rectangle {
+        x: clamp(plot.x + touch.mouse-x + 12px, 0px, max(0px, root.width - self.width));
+        y: max(0px, plot.y + touch.mouse-y - self.height - 10px);
+        width: tip.preferred-width + 18px; height: 28px;
+        border-radius: 6px; background: SwagTheme.surface;
+        border-width: 1px; border-color: SwagTheme.border;
+        tip := Text {
+            x: 9px; height: parent.height;
+            text: (root.hover-label == "" ? "" : root.hover-label + ": ") + WidgetLogic.number-label(root.hover-value, 2) + root.unit;
+            color: SwagTheme.foreground; font-size: 12px; vertical-alignment: center;
+        }
+    }
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
 }

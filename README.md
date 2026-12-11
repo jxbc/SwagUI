@@ -37,6 +37,7 @@ export component ProjectForm inherits VerticalLayout {
 
 | Component | API |
 | --- | --- |
+| [Charts](docs/components/chart/README.md) | `SwagChart`, `ChartKind`, `SwagChartSeries` |
 | [Buttons](docs/components/button/README.md) | `SwagButton` |
 | [Tabs](docs/components/tabs/README.md) | `SwagTabs`, `liquid-tabs`, `jelly-tabs` |
 | [Navigation bar](docs/components/navigation-bar/README.md) | `SwagNavigationBar` |

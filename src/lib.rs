@@ -1270,8 +1270,426 @@ fn shift_date(date: SwagDate, delta: i32) -> SwagDate {
     public_date(chrono::NaiveDate::from_num_days_from_ce_opt(day as i32).unwrap())
 }
 
+fn chart_render_samples(
+    points: &[SwagChartSample],
+    downsample: bool,
+) -> std::borrow::Cow<'_, [SwagChartSample]> {
+    if !downsample || points.len() < 2 {
+        return std::borrow::Cow::Borrowed(points);
+    }
+    let origin = points[0].x;
+    let buckets = (points.last().unwrap().x - origin).ceil().max(1.0) as usize;
+    if points.len() <= buckets.saturating_mul(4) {
+        return std::borrow::Cow::Borrowed(points);
+    }
+    let mut sampled = Vec::with_capacity(buckets.saturating_mul(4).min(points.len()));
+    let mut start = 0;
+    while start < points.len() {
+        let bucket = ((points[start].x - origin).floor().max(0.0) as usize).min(buckets - 1);
+        let mut end = start + 1;
+        let (mut minimum, mut maximum) = (start, start);
+        while end < points.len()
+            && ((points[end].x - origin).floor().max(0.0) as usize).min(buckets - 1) == bucket
+        {
+            if points[end].value < points[minimum].value {
+                minimum = end;
+            }
+            if points[end].value > points[maximum].value {
+                maximum = end;
+            }
+            end += 1;
+        }
+        let mut indices = [start, minimum, maximum, end - 1];
+        indices.sort_unstable();
+        let mut previous = None;
+        for index in indices {
+            if previous != Some(index) {
+                sampled.push(points[index].clone());
+                previous = Some(index);
+            }
+        }
+        start = end;
+    }
+    std::borrow::Cow::Owned(sampled)
+}
+
+fn chart_line(points: &[SwagChartSample], kind: ChartKind, smooth: bool) -> String {
+    use std::fmt::Write;
+    let mut path = String::new();
+    let mut previous: Option<&SwagChartSample> = None;
+    for (index, point) in points.iter().enumerate() {
+        if !point.valid {
+            previous = None;
+            continue;
+        }
+        if let Some(from) = previous {
+            if kind == ChartKind::Step {
+                write!(path, "H{:.3}V{:.3}", point.x, point.y).unwrap();
+            } else if smooth && kind != ChartKind::Steam {
+                let left = index
+                    .checked_sub(2)
+                    .and_then(|i| points.get(i))
+                    .filter(|p| p.valid)
+                    .unwrap_or(from);
+                let right = points.get(index + 1).filter(|p| p.valid).unwrap_or(point);
+                let slope = (point.y - from.y) / (point.x - from.x).max(0.001);
+                let tangent = |a: &SwagChartSample, b: &SwagChartSample, c: &SwagChartSample| {
+                    let first = (b.y - a.y) / (b.x - a.x).max(0.001);
+                    let second = (c.y - b.y) / (c.x - b.x).max(0.001);
+                    if first * second <= 0.0 {
+                        0.0
+                    } else {
+                        (first + second) * 0.5
+                    }
+                };
+                let limit = 3.0 * slope.abs();
+                let start = tangent(left, from, point).clamp(-limit, limit);
+                let end = tangent(from, point, right).clamp(-limit, limit);
+                let third = (point.x - from.x) / 3.0;
+                write!(
+                    path,
+                    "C{:.3},{:.3} {:.3},{:.3} {:.3},{:.3}",
+                    from.x + third,
+                    from.y + start * third,
+                    point.x - third,
+                    point.y - end * third,
+                    point.x,
+                    point.y
+                )
+                .unwrap();
+            } else {
+                write!(path, "L{:.3},{:.3}", point.x, point.y).unwrap();
+            }
+        } else {
+            write!(path, "M{:.3},{:.3}", point.x, point.y).unwrap();
+        }
+        previous = Some(point);
+    }
+    path
+}
+
+fn chart_geometry(
+    series: slint::ModelRc<SwagChartSeries>,
+    data: slint::ModelRc<f32>,
+    labels: slint::ModelRc<slint::SharedString>,
+    options: SwagChartOptions,
+) -> SwagChartGeometry {
+    use std::fmt::Write;
+    series
+        .model_tracker()
+        .track_any_change(series.row_count(), i_slint_core::InternalToken);
+    labels
+        .model_tracker()
+        .track_any_change(labels.row_count(), i_slint_core::InternalToken);
+    let width = if options.width.is_finite() {
+        options.width.clamp(0.0, 100_000.0)
+    } else {
+        0.0
+    };
+    let height = if options.height.is_finite() {
+        options.height.clamp(0.0, 100_000.0)
+    } else {
+        0.0
+    };
+    if width < 1.0 || height < 1.0 {
+        return Default::default();
+    }
+    let mut series_list: Vec<_> = if series.row_count() == 0 {
+        vec![SwagChartSeries {
+            values: data,
+            tint: options.tint,
+            ..Default::default()
+        }]
+    } else {
+        series.iter().collect()
+    };
+    if options.kind == ChartKind::Donut {
+        series_list.truncate(1);
+    }
+    for series in &series_list {
+        series
+            .values
+            .model_tracker()
+            .track_any_change(series.values.row_count(), i_slint_core::InternalToken);
+    }
+    let count = series_list
+        .iter()
+        .map(|s| s.values.row_count())
+        .max()
+        .unwrap_or(0);
+    if count == 0 {
+        return Default::default();
+    }
+    let (mut minimum, mut maximum) = series_list
+        .iter()
+        .flat_map(|s| s.values.iter())
+        .filter(|v| v.is_finite())
+        .fold(
+            (f64::INFINITY, f64::NEG_INFINITY),
+            |(minimum, maximum), value| (minimum.min(value as f64), maximum.max(value as f64)),
+        );
+    if options.include_zero {
+        minimum = minimum.min(0.0);
+        maximum = maximum.max(0.0);
+    }
+    if !options.auto_range
+        && options.minimum.is_finite()
+        && options.maximum.is_finite()
+        && options.maximum > options.minimum
+    {
+        minimum = options.minimum as f64;
+        maximum = options.maximum as f64;
+    }
+    if !minimum.is_finite() || !maximum.is_finite() {
+        minimum = 0.0;
+        maximum = 1.0;
+    }
+    if maximum <= minimum {
+        let padding = (minimum.abs() * 0.1).max(1.0);
+        minimum -= padding;
+        maximum += padding;
+    }
+    let range = (maximum - minimum).max(f64::EPSILON);
+    let normalized = |value: f32| ((value as f64 - minimum) / range).clamp(0.0, 1.0) as f32;
+    let baseline = height * (1.0 - normalized(0.0));
+    let palette = [
+        options.tint,
+        slint::Color::from_rgb_u8(101, 197, 123),
+        slint::Color::from_rgb_u8(174, 133, 246),
+        slint::Color::from_rgb_u8(242, 171, 90),
+        slint::Color::from_rgb_u8(239, 116, 153),
+    ];
+    let label = |index: usize| {
+        labels
+            .row_data(index)
+            .unwrap_or_else(|| (index + 1).to_string().into())
+    };
+    let tick_text = |value: f32| -> slint::SharedString {
+        let text = if value.abs() >= 1000.0 {
+            format!("{:.1}k", value / 1000.0)
+        } else {
+            format!("{value:.2}")
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned()
+        };
+        text.into()
+    };
+    let mut ticks = Vec::new();
+    let mut axis_labels = Vec::new();
+    let mut shapes = Vec::new();
+    let mut samples = slint::ModelRc::default();
+    for (series_index, series) in series_list.iter().enumerate() {
+        let tint = if series.tint.alpha() == 0 {
+            palette[series_index % palette.len()]
+        } else {
+            series.tint
+        };
+        let mut points = Vec::with_capacity(count);
+        for index in 0..count {
+            let raw = series.values.row_data(index).unwrap_or(f32::NAN);
+            let valid = raw.is_finite();
+            let value = if valid { raw } else { 0.0 };
+            let mut point = SwagChartSample {
+                x: if count == 1 {
+                    width / 2.0
+                } else {
+                    index as f32 / (count - 1) as f32 * width
+                },
+                y: height * (1.0 - normalized(value)),
+                value,
+                valid,
+                index: index as i32,
+                label: label(index),
+                ..Default::default()
+            };
+            if options.kind == ChartKind::Bars
+                || (options.kind == ChartKind::Steam && series_index == 0)
+            {
+                let slot = width / count as f32;
+                let group = if options.kind == ChartKind::Steam {
+                    1
+                } else {
+                    series_list.len()
+                };
+                point.width = (slot
+                    * if options.kind == ChartKind::Steam {
+                        0.82
+                    } else {
+                        0.7
+                    }
+                    / group as f32)
+                    .max(0.0);
+                point.x = index as f32 * slot + slot * 0.15 + series_index as f32 * point.width;
+                point.height = if valid {
+                    (point.y - baseline).abs()
+                } else {
+                    0.0
+                };
+                point.y = point.y.min(baseline);
+            } else if options.kind == ChartKind::HorizontalBars {
+                let slot = height / count as f32;
+                let zero = width * normalized(0.0);
+                let end = width * normalized(value);
+                point.x = zero.min(end);
+                point.y = index as f32 * slot
+                    + slot * 0.15
+                    + series_index as f32 * slot * 0.7 / series_list.len() as f32;
+                point.width = if valid { (end - zero).abs() } else { 0.0 };
+                point.height = slot * 0.7 / series_list.len() as f32;
+            }
+            points.push(point);
+        }
+        if options.kind == ChartKind::Donut {
+            if series_index > 0 {
+                break;
+            }
+            let total: f64 = points
+                .iter()
+                .map(|p| {
+                    if p.valid {
+                        p.value.max(0.0) as f64
+                    } else {
+                        0.0
+                    }
+                })
+                .sum();
+            let mut turn = 0.0f32;
+            let radius = (width.min(height) / 2.0 - 3.0).max(0.0);
+            let inner = radius * 0.62;
+            let cx = width / 2.0;
+            let cy = height / 2.0;
+            for point in &mut points {
+                let fraction = if total > 0.0 {
+                    (point.value.max(0.0) as f64 / total) as f32
+                } else {
+                    0.0
+                };
+                point.start = turn;
+                point.end = (turn + fraction).min(1.0);
+                if fraction > 0.0 {
+                    let gap = fraction.min(0.006) * 0.5;
+                    let start = (turn + gap) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+                    let end =
+                        (point.end - gap) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+                    let large = i32::from(end - start > std::f32::consts::PI);
+                    let area = format!(
+                        "M{},{}A{radius},{radius} 0 {large} 1 {},{}L{},{}A{inner},{inner} 0 {large} 0 {},{}Z",
+                        cx + radius * start.cos(),
+                        cy + radius * start.sin(),
+                        cx + radius * end.cos(),
+                        cy + radius * end.sin(),
+                        cx + inner * end.cos(),
+                        cy + inner * end.sin(),
+                        cx + inner * start.cos(),
+                        cy + inner * start.sin()
+                    );
+                    shapes.push(SwagChartShape {
+                        area: area.into(),
+                        tint: palette[point.index as usize % palette.len()],
+                        name: point.label.clone(),
+                        points: widget_model(vec![point.clone()]),
+                        ..Default::default()
+                    });
+                }
+                turn = point.end;
+            }
+            samples = widget_model(points);
+            break;
+        }
+        let mut line = String::new();
+        let mut area = String::new();
+        let has_area = matches!(options.kind, ChartKind::Area | ChartKind::Step);
+        let has_line = matches!(
+            options.kind,
+            ChartKind::Line | ChartKind::Area | ChartKind::Step
+        ) || (options.kind == ChartKind::Steam && series_index > 0);
+        if has_line {
+            for run in points.split(|p| !p.valid).filter(|run| !run.is_empty()) {
+                let rendered = chart_render_samples(run, options.downsample);
+                let segment = chart_line(&rendered, options.kind, options.smooth);
+                line.push_str(&segment);
+                if has_area {
+                    area.push_str(&segment);
+                    write!(
+                        area,
+                        "L{:.3},{baseline:.3}L{:.3},{baseline:.3}Z",
+                        run.last().unwrap().x,
+                        run[0].x
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        let points = widget_model(points);
+        if series_index == 0 {
+            samples = points.clone();
+        }
+        shapes.push(SwagChartShape {
+            line: line.into(),
+            area: area.into(),
+            tint,
+            name: series.name.clone(),
+            points,
+        });
+    }
+    if options.kind != ChartKind::Donut {
+        for index in 0..5 {
+            let fraction = index as f32 / 4.0;
+            let value = minimum as f64 + range * (1.0 - fraction as f64);
+            ticks.push(SwagChartTick {
+                position: height * fraction,
+                text: tick_text(value as f32),
+            });
+        }
+        for index in 0..count.min(5) {
+            let point = if count <= 5 {
+                index
+            } else {
+                index * (count - 1) / 4
+            };
+            axis_labels.push(SwagChartTick {
+                position: if count == 1 {
+                    width / 2.0
+                } else {
+                    point as f32 / (count - 1) as f32 * width
+                },
+                text: label(point),
+            });
+        }
+        if options.kind == ChartKind::HorizontalBars {
+            ticks = (0..count)
+                .map(|index| SwagChartTick {
+                    position: (index as f32 + 0.5) * height / count as f32,
+                    text: label(index),
+                })
+                .collect();
+            axis_labels = (0..5)
+                .map(|index| SwagChartTick {
+                    position: index as f32 / 4.0 * width,
+                    text: tick_text((minimum as f64 + range * index as f64 / 4.0) as f32),
+                })
+                .collect();
+        }
+    }
+    SwagChartGeometry {
+        shapes: widget_model(shapes),
+        samples,
+        ticks: widget_model(ticks),
+        labels: widget_model(axis_labels),
+        count: count as i32,
+    }
+}
+
 fn initialize_widgets(logic: &WidgetLogic<'_>, window: WindowGetter) {
     use chrono::{Datelike, Timelike};
+    logic.on_chart(chart_geometry);
+    logic.on_chart_index(|points, turn| {
+        points
+            .iter()
+            .find(|point| turn >= point.start && turn < point.end)
+            .map_or(-1, |point| point.index)
+    });
     let next_context = std::rc::Rc::new(std::cell::Cell::new(0i32));
     logic.on_allocate_context(move || {
         let id = next_context.get().wrapping_add(1).max(1);
@@ -2850,6 +3268,334 @@ mod tests {
     #[cfg(feature = "files")]
     use super::{file_label, file_model};
     use slint::Model;
+
+    #[test]
+    fn chart_sampling_preserves_extrema_endpoints_and_full_data() {
+        use super::{ChartKind, SwagChartOptions, chart_geometry, chart_render_samples};
+        let mut values: Vec<_> = (0..100_000)
+            .map(|index| (index as f32 * 0.01).sin())
+            .collect();
+        values[50_001] = 100.0;
+        values[50_002] = -100.0;
+        let geometry = chart_geometry(
+            Default::default(),
+            super::widget_model(values),
+            Default::default(),
+            SwagChartOptions {
+                kind: ChartKind::Area,
+                width: 700.0,
+                height: 240.0,
+                auto_range: true,
+                smooth: true,
+                downsample: true,
+                ..Default::default()
+            },
+        );
+        let shape = geometry.shapes.row_data(0).unwrap();
+        assert_eq!(geometry.count, 100_000);
+        assert_eq!(geometry.samples.row_count(), 100_000);
+        assert_eq!(shape.points.row_count(), 100_000);
+        assert!(std::ptr::eq(
+            geometry.samples.model_tracker(),
+            shape.points.model_tracker()
+        ));
+        assert!(shape.line.matches('C').count() < 2801);
+        let original: Vec<_> = geometry.samples.iter().collect();
+        let sampled = chart_render_samples(&original, true);
+        assert!(sampled.len() <= 2800);
+        assert_eq!(sampled.first().unwrap().index, 0);
+        assert_eq!(sampled.last().unwrap().index, 99_999);
+        assert!(
+            sampled
+                .iter()
+                .any(|point| point.index == 50_001 && point.value == 100.0)
+        );
+        assert!(
+            sampled
+                .iter()
+                .any(|point| point.index == 50_002 && point.value == -100.0)
+        );
+        assert!(
+            sampled
+                .windows(2)
+                .all(|points| points[0].index < points[1].index)
+        );
+        assert!(matches!(
+            chart_render_samples(&original, false),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
+
+    #[test]
+    fn chart_sampling_keeps_gaps_and_small_curves_unchanged() {
+        use super::{ChartKind, SwagChartOptions, chart_geometry};
+        let options = SwagChartOptions {
+            kind: ChartKind::Area,
+            width: 100.0,
+            height: 100.0,
+            auto_range: true,
+            smooth: true,
+            downsample: true,
+            ..Default::default()
+        };
+        let data: slint::ModelRc<f32> = [1.0, 3.0, 2.0, f32::NAN, 8.0, 4.0].into();
+        let sampled = chart_geometry(
+            Default::default(),
+            data.clone(),
+            Default::default(),
+            options.clone(),
+        );
+        let exact = chart_geometry(
+            Default::default(),
+            data,
+            Default::default(),
+            SwagChartOptions {
+                downsample: false,
+                ..options.clone()
+            },
+        );
+        assert_eq!(
+            sampled.shapes.row_data(0).unwrap().line,
+            exact.shapes.row_data(0).unwrap().line
+        );
+        assert_eq!(
+            sampled.shapes.row_data(0).unwrap().area,
+            exact.shapes.row_data(0).unwrap().area
+        );
+        let mut values: Vec<_> = (0..10_000).map(|index| (index % 31) as f32).collect();
+        values[5000] = f32::NAN;
+        let geometry = chart_geometry(
+            Default::default(),
+            super::widget_model(values),
+            Default::default(),
+            options,
+        );
+        let shape = geometry.shapes.row_data(0).unwrap();
+        assert_eq!(shape.line.matches('M').count(), 2);
+        assert_eq!(shape.area.matches('Z').count(), 2);
+        assert!(!geometry.samples.row_data(5000).unwrap().valid);
+        for kind in [ChartKind::Bars, ChartKind::Scatter] {
+            let geometry = chart_geometry(
+                Default::default(),
+                [1.0, 2.0, 3.0].into(),
+                Default::default(),
+                SwagChartOptions {
+                    kind,
+                    width: 100.0,
+                    height: 100.0,
+                    auto_range: true,
+                    ..Default::default()
+                },
+            );
+            let shape = geometry.shapes.row_data(0).unwrap();
+            assert!(shape.line.is_empty() && shape.area.is_empty());
+        }
+    }
+
+    #[test]
+    fn chart_geometry_tracks_row_edits_insertions_and_nested_series() {
+        use super::{SwagChartOptions, SwagChartSeries, chart_geometry};
+        use std::rc::Rc;
+        let data = Rc::new(slint::VecModel::from(vec![10.0, 20.0]));
+        let labels = Rc::new(slint::VecModel::from(vec!["A".into(), "B".into()]));
+        let series = Rc::new(slint::VecModel::from(vec![SwagChartSeries {
+            values: data.clone().into(),
+            ..Default::default()
+        }]));
+        let tracker = Box::pin(i_slint_core::properties::PropertyTracker::<true>::default());
+        let evaluate = || {
+            tracker.as_ref().evaluate(|| {
+                chart_geometry(
+                    series.clone().into(),
+                    Default::default(),
+                    labels.clone().into(),
+                    SwagChartOptions {
+                        width: 400.0,
+                        height: 200.0,
+                        auto_range: true,
+                        include_zero: true,
+                        ..Default::default()
+                    },
+                )
+            })
+        };
+        let before = evaluate();
+        assert!(!tracker.as_ref().is_dirty());
+        data.set_row_data(0, 15.0);
+        assert!(tracker.as_ref().is_dirty());
+        assert_ne!(
+            evaluate().shapes.row_data(0).unwrap().line,
+            before.shapes.row_data(0).unwrap().line
+        );
+        data.push(30.0);
+        assert!(tracker.as_ref().is_dirty());
+        assert_eq!(evaluate().count, 3);
+        labels.set_row_data(0, "Updated".into());
+        assert!(tracker.as_ref().is_dirty());
+        assert_eq!(evaluate().samples.row_data(0).unwrap().label, "Updated");
+        series.set_row_data(
+            0,
+            SwagChartSeries {
+                values: [1.0].into(),
+                ..Default::default()
+            },
+        );
+        assert!(tracker.as_ref().is_dirty());
+        assert_eq!(evaluate().count, 1);
+    }
+
+    #[test]
+    fn chart_ranges_and_gaps_keep_coordinates_finite() {
+        use super::{ChartKind, SwagChartOptions, chart_geometry};
+        let options = SwagChartOptions {
+            width: 400.0,
+            height: 200.0,
+            kind: ChartKind::Area,
+            auto_range: true,
+            smooth: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            chart_geometry(
+                Default::default(),
+                [].into(),
+                Default::default(),
+                options.clone()
+            )
+            .count,
+            0
+        );
+        for values in [
+            vec![5.0],
+            vec![0.0, 0.0],
+            vec![-40.0, -10.0, 20.0],
+            vec![f32::MAX, f32::MAX],
+            vec![f32::NAN, 2.0, f32::INFINITY, -3.0],
+        ] {
+            let geometry = chart_geometry(
+                Default::default(),
+                super::widget_model(values),
+                Default::default(),
+                options.clone(),
+            );
+            for sample in geometry.samples.iter() {
+                assert!(sample.x.is_finite() && sample.y.is_finite());
+                assert!((0.0..=200.0).contains(&sample.y));
+            }
+            for shape in geometry.shapes.iter() {
+                assert!(!shape.line.contains("NaN") && !shape.area.contains("inf"));
+            }
+        }
+        let gap = chart_geometry(
+            Default::default(),
+            [1.0, f32::NAN, 3.0].into(),
+            Default::default(),
+            options,
+        );
+        assert_eq!(gap.shapes.row_data(0).unwrap().line.matches('M').count(), 2);
+        assert!(!gap.samples.row_data(1).unwrap().valid);
+    }
+
+    #[test]
+    fn chart_bars_group_series_and_support_negative_values() {
+        use super::{ChartKind, SwagChartOptions, SwagChartSeries, chart_geometry};
+        let series = [
+            SwagChartSeries {
+                values: [-10.0, 20.0].into(),
+                ..Default::default()
+            },
+            SwagChartSeries {
+                values: [15.0, -5.0].into(),
+                ..Default::default()
+            },
+        ];
+        for kind in [ChartKind::Bars, ChartKind::HorizontalBars, ChartKind::Steam] {
+            let chart = chart_geometry(
+                series.clone().into(),
+                Default::default(),
+                Default::default(),
+                SwagChartOptions {
+                    width: 400.0,
+                    height: 200.0,
+                    kind,
+                    auto_range: true,
+                    include_zero: true,
+                    ..Default::default()
+                },
+            );
+            for shape in chart.shapes.iter() {
+                for point in shape.points.iter() {
+                    assert!(point.width >= 0.0 && point.height >= 0.0);
+                    assert!(point.x >= 0.0 && point.x + point.width <= 400.01);
+                    assert!(point.y >= 0.0 && point.y + point.height <= 200.01);
+                }
+            }
+            if kind != ChartKind::Steam {
+                let a = chart
+                    .shapes
+                    .row_data(0)
+                    .unwrap()
+                    .points
+                    .row_data(0)
+                    .unwrap();
+                let b = chart
+                    .shapes
+                    .row_data(1)
+                    .unwrap()
+                    .points
+                    .row_data(0)
+                    .unwrap();
+                assert!(if kind == ChartKind::Bars {
+                    a.x + a.width <= b.x + 0.01
+                } else {
+                    a.y + a.height <= b.y + 0.01
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn chart_steps_and_donut_preserve_sample_meaning() {
+        use super::{ChartKind, SwagChartOptions, chart_geometry};
+        let options = SwagChartOptions {
+            width: 400.0,
+            height: 200.0,
+            kind: ChartKind::Step,
+            auto_range: true,
+            ..Default::default()
+        };
+        let steps = chart_geometry(
+            Default::default(),
+            [2.0, 8.0, 4.0].into(),
+            Default::default(),
+            options.clone(),
+        );
+        let path = steps.shapes.row_data(0).unwrap();
+        assert!(path.line.contains('H') && path.line.contains('V') && path.area.ends_with('Z'));
+        let donut = chart_geometry(
+            Default::default(),
+            [2.0, 0.0, -1.0, 6.0].into(),
+            Default::default(),
+            SwagChartOptions {
+                kind: ChartKind::Donut,
+                ..options
+            },
+        );
+        assert_eq!(donut.shapes.row_count(), 2);
+        assert!((donut.samples.row_data(0).unwrap().end - 0.25).abs() < 0.0001);
+        assert!((donut.samples.row_data(3).unwrap().end - 1.0).abs() < 0.0001);
+        assert_eq!(
+            donut
+                .shapes
+                .row_data(1)
+                .unwrap()
+                .points
+                .row_data(0)
+                .unwrap()
+                .index,
+            3
+        );
+    }
 
     #[test]
     fn number_steps_and_limits_handle_non_finite_values() {

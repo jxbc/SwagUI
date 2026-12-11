@@ -404,6 +404,116 @@ mod tests {
     }
 
     #[test]
+    fn charts_render_variants_track_edits_and_clear_hover() {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
+        use slint::{ComponentHandle, Model};
+        use std::rc::Rc;
+        struct TestPlatform(Rc<MinimalSoftwareWindow>);
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(TestPlatform(adapter.clone()))).unwrap();
+        adapter.set_size(slint::PhysicalSize::new(640, 360));
+        let window = event_probe::ChartProbe::new().unwrap();
+        let values = Rc::new(slint::VecModel::from(vec![
+            18.0, 25.0, 22.0, 40.0, 34.0, 46.0, 42.0, 60.0,
+        ]));
+        window.set_values(values.clone().into());
+        window.show().unwrap();
+        let render = || {
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(640, 360);
+            for _ in 0..3 {
+                slint::platform::update_timers_and_animations();
+                adapter.window().request_redraw();
+                adapter.draw_if_needed(|renderer| {
+                    renderer.render(pixels.make_mut_slice(), 640);
+                });
+            }
+            pixels
+        };
+        render();
+        let position = slint::LogicalPosition::new(71.0, 100.0);
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        render();
+        assert_eq!(window.get_hover_index(), 0);
+        for value in [18.0, 33.0] {
+            values.set_row_data(0, value);
+            render();
+            window.window().dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            window
+                .window()
+                .dispatch_event(WindowEvent::PointerReleased {
+                    position,
+                    button: PointerEventButton::Left,
+                });
+            render();
+            assert_eq!(window.get_selected_value(), value);
+        }
+        assert_eq!(window.get_clicks(), 2);
+        window.window().dispatch_event(WindowEvent::PointerExited);
+        render();
+        assert_eq!(window.get_hover_index(), -1);
+        for kind in [
+            swag_ui::ChartKind::Line,
+            swag_ui::ChartKind::Area,
+            swag_ui::ChartKind::Step,
+            swag_ui::ChartKind::Steam,
+            swag_ui::ChartKind::Bars,
+            swag_ui::ChartKind::HorizontalBars,
+            swag_ui::ChartKind::Scatter,
+            swag_ui::ChartKind::Donut,
+        ] {
+            window.set_kind(kind);
+            let image = render();
+            let colored = image
+                .as_slice()
+                .iter()
+                .filter(|p| p.r.max(p.g).max(p.b) - p.r.min(p.g).min(p.b) > 20)
+                .count();
+            assert!(colored > 100, "Missing chart data for {kind:?}");
+            assert!(!window.window().has_active_animations());
+        }
+        window.set_kind(swag_ui::ChartKind::Line);
+        values.set_vec(
+            (0..10_000)
+                .map(|index| (index % 31) as f32)
+                .collect::<Vec<_>>(),
+        );
+        render();
+        let position = slint::LogicalPosition::new(70.0 + 5001.0 / 9999.0 * 530.0, 100.0);
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        render();
+        assert_eq!(window.get_hover_index(), 5001);
+        window.window().dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+        render();
+        assert_eq!(window.get_selected_value(), (5001 % 31) as f32);
+        values.set_vec(Vec::new());
+        render();
+        assert_eq!(window.get_hover_index(), -1);
+        window.hide().unwrap();
+    }
+
+    #[test]
     fn jelly_controls_preserve_input_dragging_and_settle_after_release() {
         use slint::ComponentHandle;
         use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -688,6 +798,7 @@ mod tests {
         window.set_messages(messages.clone().into());
         let config = window.global::<swag_ui::SwagConfig>();
         config.set_render_margin(40.0);
+        config.set_render_retain_margin(0.0);
         adapter.set_size(slint::PhysicalSize::new(640, 480));
         window.show().unwrap();
         let render = || {
@@ -731,7 +842,8 @@ mod tests {
         window.set_section_width(300.0);
         render();
         assert!(!window.get_measured_active());
-        assert_eq!(window.get_measured_height(), 100.0);
+        assert_eq!(window.get_measured_height(), 80.0);
+        assert_eq!(window.get_measurements(), 1);
         window.set_section_width(240.0);
         render();
         assert!(!window.get_measured_active());
@@ -855,6 +967,36 @@ mod tests {
         render();
         assert!(window.get_active());
         assert_eq!(window.get_creations(), creations);
+        window.set_keep_alive(false);
+        config.set_render_retain_margin(100.0);
+        window.set_scroll_y(0.0);
+        render();
+        let measured_before = window.get_measurements();
+        for width in 240..300 {
+            window.set_section_width(width as f32);
+            render();
+        }
+        assert_eq!(window.get_measurements(), measured_before);
+        assert!(!window.get_measured_active());
+        window.set_scroll_y(-600.0);
+        render();
+        assert!(window.get_measured_active());
+        assert!((window.get_measured_height() - 299.0 / 3.0).abs() < 0.1);
+        window.set_scroll_y(0.0);
+        render();
+        let before_boundary = window.get_creations();
+        for _ in 0..20 {
+            window.set_scroll_y(-122.0);
+            render();
+            window.set_scroll_y(-118.0);
+            render();
+        }
+        assert!(window.get_active());
+        assert_eq!(window.get_creations(), before_boundary + 1);
+        window.set_scroll_y(0.0);
+        render();
+        assert!(!window.get_active());
+        assert!(!window.window().has_active_animations());
         window.hide().unwrap();
         drop(config);
         drop(window);

@@ -83,6 +83,8 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "bac
 slint-build = { version = "=1.19.1", features = ["experimental-module-builds"] }
 ```
 
+For Jelly contour blur in a separate application, also connect the [FemtoVG renderer patch](../guides/jelly/README.md#renderer-patch).
+
 `build.rs`:
 
 ```rust

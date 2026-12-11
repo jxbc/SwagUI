@@ -12,6 +12,7 @@ include = ["Cargo.toml", "build.rs", "src/lib.rs", "ui/swag.slint", "ui/icons.sl
 members = ["examples/gallery", "examples/quickstart"]
 default-members = ["examples/gallery"]
 resolver = "3"
+exclude = ["vendor/i-slint-renderer-femtovg"]
 
 [features]
 default = ["files"]
@@ -28,3 +29,6 @@ windows-sys = { version = "=0.61.2", optional = true, features = ["Win32_Foundat
 
 [build-dependencies]
 slint-build = { version = "=1.19.1", features = ["experimental-module-builds"] }
+
+[patch.crates-io]
+i-slint-renderer-femtovg = { path = "vendor/i-slint-renderer-femtovg" }

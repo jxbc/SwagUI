@@ -31,4 +31,15 @@ Jelly tabs and switchers use the Liquid interaction logic. While held, the thumb
 
 Use `jelly-color` for the deformed surface's fill. `SwagTheme.jelly-highlight` controls its glow color. `SwagTabs { jelly: true; }` is also supported; `jelly-tabs` and `jelly-switcher` are small variants of the existing Liquid components.
 
-Short switcher taps hop to the other position without enlarging the thumb. Holding for 120ms starts gradual expansion. Buttons indent locally under the click, then a damped wave travels through their outline. Inputs bulge outward under the cursor and on click, with a click wave; dragging and release recoil remain enabled. Jelly switchers deform slightly toward the cursor on hover. A quick second press strengthens the effect. Holding and dragging stretches the surface; release recoil follows the pull strength. Input text selection remains native. Waves stop after 760ms, and drag release settles within 980ms. Hover glow fades at the last pointer position. The switcher uses the same elastic rounded surface for its fill, outline and blur mask. Button, input and tab blur follows the stretched bounds with a rounded mask. Idle Jelly surfaces do not continuously request animation frames. Backdrop blur needs a supporting renderer; the gallery uses FemtoVG. Software-renderer snapshots verify shapes and interaction, but not backdrop blur.
+Short switcher taps hop to the other position without enlarging the thumb. Holding for 120ms starts gradual expansion. Buttons indent locally under the click, then a damped wave travels through their outline. Inputs bulge outward under the cursor and on click, with a click wave; dragging and release recoil remain enabled. Jelly switchers deform slightly toward the cursor on hover. A quick second press strengthens the effect. Holding and dragging stretches the surface; release recoil follows the pull strength. Input text selection remains native. Waves stop after 760ms, and drag release settles within 980ms. Hover glow fades at the last pointer position. With the bundled FemtoVG patch, blur uses the same fitted Path as the fill and outline, including hover, click waves, dragging and recoil. Idle Jelly surfaces do not continuously request animation frames. Backdrop blur needs a supporting renderer; the gallery uses FemtoVG. Software-renderer snapshots verify shapes and interaction, but not backdrop blur.
+
+## Renderer patch
+
+The gallery and quickstart use the bundled FemtoVG patch automatically. For another application, clone SwagUI next to it (or copy the renderer directory into that workspace). Enable Slint’s `renderer-femtovg` feature and add this to the application’s workspace-root `Cargo.toml` (adjust the path):
+
+```toml
+[patch.crates-io]
+i-slint-renderer-femtovg = { path = "../SwagUI/vendor/i-slint-renderer-femtovg" }
+```
+
+Cargo patches are not inherited from library dependencies. Without this patch, stock Slint uses a rounded rectangular blur mask. Software rendering does not support backdrop blur.

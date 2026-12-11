@@ -1,4 +1,4 @@
-import { SwagCheckBox, jelly-switcher, liquid-switcher, jelly-tabs, SwagConfig, SwagLazy, SwagRow, SwagSpinner, MynaIcons, SwagTheme, SwagButton, SwagInput, Animate, SwagEvents, SwagPointer, SwagSelection } from "@swagui";
+import { SwagChart, SwagChartSeries, ChartKind, SwagCheckBox, jelly-switcher, liquid-switcher, jelly-tabs, SwagConfig, SwagLazy, SwagRow, SwagSpinner, MynaIcons, SwagTheme, SwagButton, SwagInput, Animate, SwagEvents, SwagPointer, SwagSelection } from "@swagui";
 import { ScrollView, ListView } from "std-widgets.slint";
 
 export component JellyProbe inherits Window {
@@ -245,3 +245,46 @@ export component EventProbe inherits Window {
     }
 }
 
+
+export component ChartProbe inherits Window {
+    width: 640px; height: 360px;
+    background: SwagTheme.background;
+    default-font-family: SwagTheme.font-family;
+    in-out property <[float]> values: [18, 25, 22, 40, 34, 46, 42, 60];
+    in-out property <[SwagChartSeries]> series;
+    in-out property <ChartKind> kind: ChartKind.area;
+    in-out property <bool> light: false;
+    in-out property <int> clicks;
+    out property <int> hover-index: chart.hovered-index;
+    in-out property <float> selected-value;
+    changed light => { SwagTheme.light = root.light; }
+    chart := SwagChart {
+        x: 20px; y: 30px; width: 600px; height: 290px;
+        data: root.values; series: root.series; kind: root.kind; tint: #8f80ff;
+        labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"];
+        api-help: false;
+        selected(index, value) => { root.clicks += 1; root.selected-value = value; }
+    }
+}
+
+export component ContourBlurProbe inherits Window {
+    width: 360px; height: 260px;
+    background: #20242a;
+    in-out property <bool> blurred: true;
+    Rectangle {
+        x: 20px; y: 20px; width: 320px; height: 220px;
+        for index in 32: Rectangle { x: index * 10px; width: 2px; height: parent.height; background: #ffffff99; }
+    }
+    Rectangle {
+        x: 80px; y: 60px; width: 200px; height: 120px;
+        border-radius: 40px;
+        backdrop-blur: root.blurred ? 8px : 0px;
+    }
+    Path {
+        x: 40px; y: 40px; width: 280px; height: 180px;
+        viewbox-width: 280; viewbox-height: 180;
+        clip: true;
+        commands: "M0,0L280,0L0,180Z";
+        fill: transparent; stroke: white; stroke-width: 2px;
+    }
+}

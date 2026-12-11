@@ -78,6 +78,9 @@ fn generate_component_help(output: &std::path::Path) {
                                 "ButtonKind" => {
                                     " (solid, soft, muted, glass, success, danger, blue, ghost, jelly)"
                                 }
+                                "ChartKind" => {
+                                    " (line, area, step, steam, bars, horizontal-bars, scatter, donut)"
+                                }
                                 "ButtonSize" => " (regular, small)",
                                 "CodeInputMode" => " (number, text, key)",
                                 "TextKind" => " (body, h1, h2, h3, h4, h5, h6, caption)",

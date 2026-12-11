@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { SwagRow, jelly-tabs, jelly-switcher, SwagConfig, SwagLazy, SwagText, SwagNavigationBar, SwagNavigationItem, SwagCollapse, SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
+import { SwagChart, ChartKind, SwagRow, jelly-tabs, jelly-switcher, SwagConfig, SwagLazy, SwagText, SwagNavigationBar, SwagNavigationItem, SwagCollapse, SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
 
 component Caption inherits Text {
     color: SwagTheme.secondary;
@@ -489,6 +489,7 @@ export component AppWindow inherits Window {
             Rectangle { height: 1px; background: #222020; }
 
             buttons-section := SwagLazy {
+                estimated-height: 310px;
                 if buttons-section.active: VerticalLayout {
                     spacing: 18px;
 
@@ -609,6 +610,7 @@ export component AppWindow inherits Window {
                 { title: "Rounded buttons", small: false, flexible: false },
                 { title: "Flexible", small: false, flexible: true }
             ]: variant-section := SwagLazy {
+                estimated-height: variant.small ? 130px : 155px;
                 if variant-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: variant.title; }
@@ -631,6 +633,7 @@ export component AppWindow inherits Window {
             }
 
             jelly-section := SwagLazy {
+                estimated-height: 270px;
                 if jelly-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Jelly"; }
@@ -652,6 +655,7 @@ export component AppWindow inherits Window {
             }
 
             tabs-section := SwagLazy {
+                estimated-height: 92px;
                 if tabs-section.active: HorizontalLayout {
                     spacing: 28px;
 
@@ -676,6 +680,7 @@ export component AppWindow inherits Window {
             }
 
             liquid-tabs-section := SwagLazy {
+                estimated-height: 92px;
                 if liquid-tabs-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Liquid tabs"; }
@@ -688,6 +693,7 @@ export component AppWindow inherits Window {
             }
 
             navigation-section := SwagLazy {
+                estimated-height: 192px;
                 if navigation-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Navigation bar"; }
@@ -719,6 +725,7 @@ export component AppWindow inherits Window {
             }
 
             inputs-section := SwagLazy {
+                estimated-height: 600px;
                 if inputs-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Inputs"; }
@@ -851,6 +858,7 @@ export component AppWindow inherits Window {
             }
 
             rounded-inputs-section := SwagLazy {
+                estimated-height: 230px;
                 if rounded-inputs-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Rounded inputs"; }
@@ -870,6 +878,7 @@ export component AppWindow inherits Window {
             }
 
             collapse-section := SwagLazy {
+                estimated-height: 270px;
                 if collapse-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Collapse"; }
@@ -895,6 +904,7 @@ export component AppWindow inherits Window {
             }
 
             files-section := SwagLazy {
+                estimated-height: 220px;
                 if files-section.active: VerticalLayout {
                     spacing: 16px;
                     HorizontalLayout {
@@ -915,6 +925,7 @@ export component AppWindow inherits Window {
             }
 
             choices-section := SwagLazy {
+                estimated-height: 180px;
                 if choices-section.active: HorizontalLayout {
                     spacing: 28px;
 
@@ -942,6 +953,7 @@ export component AppWindow inherits Window {
             }
 
             switchers-section := SwagLazy {
+                estimated-height: 330px;
                 if switchers-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Switchers"; }
@@ -998,6 +1010,7 @@ export component AppWindow inherits Window {
 
 
             sliders-section := SwagLazy {
+                estimated-height: 130px;
                 if sliders-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Sliders and numbers"; }
@@ -1023,6 +1036,7 @@ export component AppWindow inherits Window {
             }
 
             progress-section := SwagLazy {
+                estimated-height: 250px;
                 if progress-section.active: VerticalLayout {
                     spacing: 16px;
                     HorizontalLayout {
@@ -1057,6 +1071,7 @@ export component AppWindow inherits Window {
             }
 
             chips-section := SwagLazy {
+                estimated-height: 130px;
                 if chips-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Badges and chips"; }
@@ -1081,6 +1096,7 @@ export component AppWindow inherits Window {
             }
 
             menus-section := SwagLazy {
+                estimated-height: 210px;
                 if menus-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Menus and overlays"; }
@@ -1109,6 +1125,7 @@ export component AppWindow inherits Window {
             }
 
             lists-section := SwagLazy {
+                estimated-height: 320px;
                 if lists-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Lists and tables"; }
@@ -1143,6 +1160,7 @@ export component AppWindow inherits Window {
             }
 
             tree-section := SwagLazy {
+                estimated-height: 340px;
                 if tree-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Tree and pickers"; }
@@ -1174,6 +1192,7 @@ export component AppWindow inherits Window {
             }
 
             icon-buttons-section := SwagLazy {
+                estimated-height: 410px;
                 if icon-buttons-section.active: HorizontalLayout {
                     spacing: 28px;
 
@@ -1241,6 +1260,7 @@ export component AppWindow inherits Window {
             Rectangle { height: 1px; background: #222020; }
 
             small-icons-section := SwagLazy {
+                estimated-height: 110px;
                 if small-icons-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Small icons"; }
@@ -1280,6 +1300,7 @@ export component AppWindow inherits Window {
             Rectangle { height: 1px; background: #222020; }
 
             modals-section := SwagLazy {
+                estimated-height: 205px;
                 if modals-section.active: VerticalLayout {
                     private property <bool> modal-open: modal.open;
                     changed modal-open => {
@@ -1381,6 +1402,7 @@ export component AppWindow inherits Window {
             Rectangle { height: 1px; background: #222020; }
 
             alerts-section := SwagLazy {
+                estimated-height: 520px;
                 if alerts-section.active: VerticalLayout {
                     spacing: 12px;
 
@@ -1446,6 +1468,7 @@ export component AppWindow inherits Window {
             Rectangle { height: 1px; background: #222020; }
 
             code-section := SwagLazy {
+                estimated-height: 500px;
                 if code-section.active: VerticalLayout {
                     spacing: 16px;
 
@@ -1480,6 +1503,7 @@ export component AppWindow inherits Window {
             Rectangle { height: 1px; background: #222020; }
 
             typography-section := SwagLazy {
+                estimated-height: 480px;
                 if typography-section.active: VerticalLayout {
                     spacing: 18px;
                     SectionTitle { text: "Typography"; }
@@ -1507,7 +1531,46 @@ export component AppWindow inherits Window {
 
             Rectangle { height: 1px; background: #222020; }
 
+            charts-section := SwagLazy {
+                estimated-height: 1170px;
+                if charts-section.active: VerticalLayout {
+                    spacing: 20px;
+                    SectionTitle { text: "Charts"; }
+                    for row in 4: HorizontalLayout {
+                        spacing: 20px;
+                        for column in 2: VerticalLayout {
+                            spacing: 12px;
+                            width: (root.catalogue-width - 100px) / 2;
+                            private property <int> index: row * 2 + column;
+                            private property <ChartKind> chart-kind: [ChartKind.area, ChartKind.steam, ChartKind.line, ChartKind.step, ChartKind.bars, ChartKind.horizontal-bars, ChartKind.scatter, ChartKind.donut][self.index];
+                            Caption { text: ["Gradient", "Steam", "Lines", "Steps", "Columns", "Horizontal bars", "Points", "Donut"][parent.index]; }
+                            SwagChart {
+                                height: 210px;
+                                kind: parent.chart-kind;
+                                tint: parent.index == 0 ? #8f80ff : parent.index == 3 ? #44cfa5 : parent.index == 4 ? #f2aa66 : parent.index == 6 ? #ef82b2 : SwagTheme.accent;
+                                data: parent.chart-kind == ChartKind.donut || parent.chart-kind == ChartKind.horizontal-bars ? [42, 28, 18, 12] : [18, 25, 22, 40, 34, 46, 42, 60, 48, 66, 58, 76];
+                                labels: parent.chart-kind == ChartKind.donut || parent.chart-kind == ChartKind.horizontal-bars ? ["Rust", "Slint", "C++", "Other"] : ["10:00", "10:15", "10:30", "10:45", "11:00", "11:15", "11:30", "11:45", "12:00", "12:15", "12:30", "12:45"];
+                                series: parent.chart-kind == ChartKind.steam ? [
+                                    { name: "Network", tint: #4aa8e0, values: [18, 25, 22, 40, 34, 46, 42, 60, 48, 66, 58, 76] },
+                                    { name: "Disk", tint: #95c45c, values: [34, 30, 45, 42, 54, 48, 62, 56, 72, 68, 80, 74] }
+                                ] : parent.chart-kind == ChartKind.line ? [
+                                    { name: "Download", tint: #69acff, values: [18, 25, 22, 40, 34, 46, 42, 60, 48, 66, 58, 76] },
+                                    { name: "Upload", tint: #b38bf5, values: [12, 16, 14, 24, 20, 28, 32, 26, 40, 34, 44, 40] }
+                                ] : [];
+                            }
+                        }
+                    }
+                    Caption { text: "Sparkline"; }
+                    SwagChart {
+                        height: 64px; kind: line;
+                        data: [18, 25, 22, 40, 34, 46, 42, 60, 48, 66, 58, 76];
+                        show-grid: false; show-axes: false; tint: #4fcda8;
+                    }
+                }
+            }
+
             icons-section := SwagLazy {
+                estimated-height: 680px;
                 if icons-section.active: VerticalLayout {
                     spacing: 16px;
 
