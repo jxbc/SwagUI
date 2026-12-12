@@ -12,6 +12,7 @@
 | `label` | `string` | `""` | Label above the field |
 | `placeholder` | `string` | `""` | Text shown when empty |
 | `text` | `string`, read/write | `""` | Current content |
+| `state-key` | `string` | `""` | Retain text while unloaded; see [state](../lazy/README.md#state-without-mounted-controls) |
 | `enabled` | `bool` | `true` | Whether the field is enabled |
 | `read-only` | `bool` | `false` | Prevent editing |
 | `type` | `InputType` | `text` | `text`, `password`, `number`, `decimal`, or `search` |

@@ -39,6 +39,8 @@ All groups default to disabled. Observers preserve child input and scrolling. Ge
 
 Lazy visibility uses the clipped viewport, including nested scroll areas. Set `lazy-margin` in pixels and/or `lazy-percent` as a percentage of viewport height. `lazy-once: true` is the cheaper default for one-time loading. Use observers inside repeated rows; call `refresh()` after dynamically replacing an observed form's input descendants.
 
+`lazy-adaptive: true` predicts scroll direction and staggers offscreen activation. Visible items activate immediately. It defaults to `false` on `SwagEvents`; `SwagLazy` enables it in Super performance.
+
 Set `debounce-delay` and call `submit()` for any repeated action; `debounce` runs after submissions stop. `cancel-debounce()` cancels it. `debounce-enabled: true` submits automatically for the enabled click, change and keycap groups. A zero delay runs immediately.
 
 The shared `SwagTheme` now also contains colors for semantic states and platform switcher variants. Keep its setters in one application configuration function/file and apply them once per window. Explicit component color values take precedence over theme bindings.

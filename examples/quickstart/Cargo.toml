@@ -1,6 +1,6 @@
 [package]
 name = "swag-ui-quickstart"
-version = "1.4.0-jelly"
+version = "1.4.4"
 edition = "2024"
 publish = false
 

@@ -23,6 +23,7 @@
 | `kind: ChartKind` | `area` | Visual style |
 | `tint: color` | Theme accent | Primary color |
 | `smooth: bool` | `true` | Smooth line interpolation; steps and Steam stay angular |
+| `performance-mode: PerformanceMode` | `SwagConfig.performance-mode` | Select normal storage or lazy point models |
 | `downsample: bool` | `true` | Reduce dense line paths to display resolution, preserving endpoints and per-pixel minima/maxima |
 | `auto-range: bool` | `true` | Derive the vertical range from finite data |
 | `minimum`, `maximum` | `0`, `100` | Range when auto-range is false |
@@ -66,3 +67,7 @@ export component Activity inherits VerticalLayout {
 For a sparkline, use `kind: line`, disable `show-grid` and `show-axes`, and reduce the height. Charts use theme colors and resize with their container. They do not run an animation timer while idle.
 
 Dense line, area, step and Steam line paths retain the first, last, minimum and maximum sample of each horizontal pixel bucket. Gaps remain separate. Original data, hover values and click indices stay complete; bars and point markers are not sampled. Set `downsample: false` to draw every line sample. The primary sample model is shared by geometry and pointer tracking.
+
+In `super-performance`, Cartesian charts retain immutable numeric and label snapshots in 256-row blocks and create point objects on demand. A notifying model's row edit reads the changed rows and copies their blocks; unchanged blocks remain shared with older geometry. Per-block ranges and affected pixel-bucket extrema are updated without scanning the full source. Appending/removing a tail preserves the existing data blocks. Interior insertion/removal, model reset and changes to the sampling layout rebuild the affected caches. Paths are assembled from the current sampled points; gaps and unsampled curves use the full path calculation. Existing geometry remains a stable snapshot.
+
+Offscreen charts release geometry and incremental caches while keeping the application source models. Changes to those models remain available when the chart re-enters its preload region. Visible plots cache their rendering. Use proper `ModelNotify` notifications or `VecModel` mutation methods; reassigning a new model on every update prevents incremental reuse. The same curve sampling and exact source indices are used in both profiles. Donut rendering follows its usual path. Dense bars and point markers still draw each sample when visible. See [performance profiles](../lazy/README.md#super-performance).

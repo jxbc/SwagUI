@@ -78,6 +78,7 @@ fn generate_component_help(output: &std::path::Path) {
                                 "ButtonKind" => {
                                     " (solid, soft, muted, glass, success, danger, blue, ghost, jelly)"
                                 }
+                                "PerformanceMode" => " (balanced, super-performance)",
                                 "ChartKind" => {
                                     " (line, area, step, steam, bars, horizontal-bars, scatter, donut)"
                                 }

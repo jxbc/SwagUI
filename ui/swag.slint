@@ -36,6 +36,15 @@ export struct SwagFormValue {
 
 export struct SwagFormData { name: string, fields: [SwagFormValue] }
 
+export global SwagState {
+    pure callback contains(string) -> bool;
+    pure callback get(string) -> SwagFormValue;
+    callback set(string, SwagFormValue);
+    callback update([SwagFormValue]);
+    callback remove(string);
+    callback clear();
+}
+
 export global FormLogic {
     callback allocate() -> int;
     callback collect(int, string, bool) -> SwagFormData;
@@ -44,12 +53,36 @@ export global FormLogic {
 
 export component FormField inherits TouchArea {
     in property <string> name;
+    in property <string> state-key;
     in property <SwagFieldKind> kind: SwagFieldKind.custom;
     in property <string> value;
     in property <bool> checked;
     in property <float> number;
     in property <[string]> values;
+    in property <float> state-number: root.number;
+    in property <[string]> state-values: root.values;
     in property <bool> field-enabled: true;
+    private property <bool> ready: false;
+    private property <string> saved-key;
+    private property <SwagFormValue> initial-state;
+    private property <SwagFormValue> current: { name: root.name, kind: root.kind, value: root.value, checked: root.checked, number: root.state-number, values: root.state-values, enabled: root.field-enabled };
+    private property <SwagFormValue> stored: root.saved-key != "" && SwagState.contains(root.saved-key) ? SwagState.get(root.saved-key) : root.current;
+    callback restored(SwagFormValue);
+    function load-state() {
+        root.saved-key = root.state-key;
+        if root.saved-key != "" {
+            root.restored(SwagState.contains(root.saved-key) ? SwagState.get(root.saved-key) : root.initial-state);
+            SwagState.set(root.saved-key, root.current);
+        }
+    }
+    init => {
+        root.initial-state = root.current;
+        root.load-state();
+        root.ready = true;
+    }
+    changed state-key => { if root.ready { root.load-state(); } }
+    changed current => { if root.ready && root.saved-key != "" { SwagState.set(root.saved-key, root.current); } }
+    changed stored => { if root.ready && root.saved-key != "" { root.restored(root.stored); } }
     enabled: false;
     width: 0px; height: 0px;
     horizontal-stretch: 0; vertical-stretch: 0;
@@ -77,7 +110,10 @@ export component FormData inherits Rectangle {
     @children
 }
 
+export enum PerformanceMode { balanced, super-performance }
+
 export global SwagConfig {
+    in-out property <PerformanceMode> performance-mode: PerformanceMode.balanced;
     in-out property <bool> lazy-rendering: true;
     in-out property <length> render-margin: 200px;
     in-out property <length> render-retain-margin: 100px;
@@ -198,7 +234,7 @@ export struct SwagSelection {
 export struct SwagEventOptions {
     pointer: bool, clicks: bool, moving: bool, tracking: bool, keys: bool,
     change: bool, selection: bool, screen: bool, lazy: bool, focus: bool, global-keys: bool,
-    lazy-margin: length, lazy-percent: float, lazy-once: bool,
+    lazy-margin: length, lazy-percent: float, lazy-once: bool, lazy-adaptive: bool,
     click-interval: duration, click-distance: length,
 }
 
@@ -235,6 +271,7 @@ export component SwagEvents inherits Rectangle {
     in property <length> lazy-margin: 0px;
     in property <float> lazy-percent: 0;
     in property <bool> lazy-once: true;
+    in property <bool> lazy-adaptive: false;
     in property <duration> click-interval: 500ms;
     in property <length> click-distance: 5px;
     in property <duration> debounce-delay: 300ms;
@@ -260,7 +297,7 @@ export component SwagEvents inherits Rectangle {
         focus: root.enabled && root.focus-enabled,
         global-keys: root.keycap-global,
         lazy-margin: root.lazy-margin, lazy-percent: root.lazy-percent,
-        lazy-once: root.lazy-once, click-interval: root.click-interval,
+        lazy-once: root.lazy-once, lazy-adaptive: root.lazy-adaptive, click-interval: root.click-interval,
         click-distance: root.click-distance,
     };
     callback clicked(SwagPointer);
@@ -290,7 +327,7 @@ export component SwagEvents inherits Rectangle {
         root.has-focus = false;
         root.pressed = false;
         root.on-screen = false;
-        root.on-lazy-screen = false;
+        if !root.options.lazy { root.on-lazy-screen = false; }
         if !root.enabled { root.cancel-debounce(); root.cancel(SwagEventKind.motion-start); root.cancel(SwagEventKind.motion-finish); }
     }
     public function refresh() { EventLogic.refresh(root.event-id); }
@@ -348,11 +385,13 @@ export component SwagEvents inherits Rectangle {
 }
 
 export component SwagLazy inherits Rectangle {
-    in property <bool> enabled: SwagConfig.lazy-rendering;
+    in property <bool> enabled: SwagConfig.lazy-rendering || SwagConfig.performance-mode == PerformanceMode.super-performance;
+    cache-rendering-hint: SwagConfig.performance-mode == PerformanceMode.super-performance;
     in property <length> preload: SwagConfig.render-margin;
     in property <length> retain-margin: SwagConfig.render-retain-margin;
     in property <length> estimated-height: 0px;
     in property <bool> keep-alive: false;
+    in property <bool> adaptive-preload: SwagConfig.performance-mode == PerformanceMode.super-performance;
     out property <bool> active: !root.enabled || (root.measured-height <= 0px && root.estimated-height <= 0px) || observer.on-lazy-screen || (root.keep-alive && root.visited);
     private property <length> measured-height: 0px;
     private property <bool> visited: false;
@@ -364,6 +403,7 @@ export component SwagLazy inherits Rectangle {
         lazy-screen-enabled: root.enabled;
         lazy-margin: max(0px, root.preload) + (root.retained ? max(0px, root.retain-margin) : 0px);
         lazy-once: root.keep-alive;
+        lazy-adaptive: root.adaptive-preload;
         onLazyScreen(state) => { root.retained = state; if state { root.visited = true; } }
     }
     content := VerticalLayout {
@@ -717,6 +757,7 @@ export global InputLogic {
     callback edit-mask(string, string, string, int, int) -> MaskEdit;
     pure callback selection-position([int], int) -> int;
     pure callback selection-values([string], [int]) -> [string];
+    pure callback selection-indices([string], [string]) -> [int];
     pure callback toggle-selection([int], int, int) -> [int];
 }
 
@@ -759,9 +800,10 @@ export struct SwagChartSample { x: float, y: float, width: float, height: float,
 export struct SwagChartShape { line: string, area: string, tint: color, name: string, points: [SwagChartSample] }
 export struct SwagChartTick { position: float, text: string }
 export struct SwagChartGeometry { shapes: [SwagChartShape], samples: [SwagChartSample], ticks: [SwagChartTick], labels: [SwagChartTick], count: int }
-export struct SwagChartOptions { kind: ChartKind, width: float, height: float, minimum: float, maximum: float, auto-range: bool, include-zero: bool, smooth: bool, downsample: bool, tint: color }
+export struct SwagChartOptions { kind: ChartKind, width: float, height: float, minimum: float, maximum: float, auto-range: bool, include-zero: bool, smooth: bool, downsample: bool, performance-mode: PerformanceMode, tint: color, cache-id: int }
 
 export global WidgetLogic {
+    callback allocate-chart() -> int;
     pure callback chart-index([SwagChartSample], float) -> int;
     pure callback chart([SwagChartSeries], [float], [string], SwagChartOptions) -> SwagChartGeometry;
     in-out property <int> context-target;
@@ -1704,6 +1746,8 @@ export component SwagNavigationBar inherits Rectangle {
 }
 
 export component SwagCollapse inherits VerticalLayout {
+    in property <string> state-key;
+    if root.state-key != "": FormField { visible: false; state-key: root.state-key; checked: root.expanded; restored(state) => { root.expanded = state.checked; } }
     in property <string> api-name: "SwagCollapse";
     in property <bool> api-help: true;
     in property <string> title;
@@ -1779,6 +1823,8 @@ export component SwagCollapse inherits VerticalLayout {
 }
 
 export component SwagTabs inherits Rectangle {
+    in property <string> state-key;
+    if root.state-key != "": FormField { state-key: root.state-key; number: root.current-index; restored(state) => { root.current-index = clamp(round(state.number), -1, root.tabs.length - 1); } }
     in property <string> api-name: "SwagTabs";
     in property <bool> api-help: true;
 
@@ -2056,6 +2102,7 @@ export component jelly-tabs inherits liquid-tabs {
 
 component SwagChoice inherits Rectangle {
     in property <string> name;
+    in property <string> state-key;
     in property <SwagFieldKind> form-kind: root.radio ? SwagFieldKind.radio : SwagFieldKind.checkbox;
     in property <string> form-value: root.checked ? "true" : "false";
     in property <bool> animated: true;
@@ -2204,7 +2251,7 @@ component SwagChoice inherits Rectangle {
     }
 
     SwagApiHint { name: root.api-name; api-enabled: root.api-help;
-        if root.name != "": FormField { name: root.name; kind: root.form-kind; value: root.form-value; checked: root.checked; field-enabled: root.enabled; }
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: root.form-kind; value: root.form-value; checked: root.checked; field-enabled: root.enabled; restored(state) => { root.checked = state.checked; } }
     }
 }
 
@@ -2212,6 +2259,7 @@ enum SwitcherStyle { mi, android, ios, swag, liquid }
 
 component SwitcherBase inherits Rectangle {
     in property <string> name;
+    in property <string> state-key;
     in property <bool> animated: true;
     in property <string> api-name: "switcher";
     in property <bool> api-help: true;
@@ -2612,7 +2660,7 @@ component SwitcherBase inherits Rectangle {
     }
 
     SwagApiHint { name: root.api-name; api-enabled: root.api-help;
-        if root.name != "": FormField { name: root.name; kind: SwagFieldKind.toggle; value: root.checked ? "true" : "false"; checked: root.checked; field-enabled: root.enabled; }
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.toggle; value: root.checked ? "true" : "false"; checked: root.checked; field-enabled: root.enabled; restored(state) => { root.checked = state.checked; } }
     }
 }
 
@@ -2648,6 +2696,8 @@ export component jelly-switcher inherits liquid-switcher {
 }
 
 export component SwagRadioGroup inherits VerticalLayout {
+    in property <string> state-key;
+    if root.state-key != "": FormField { visible: false; state-key: root.state-key; number: root.current-index; restored(state) => { root.current-index = clamp(round(state.number), -1, root.options.length - 1); } }
     in property <string> name;
     in property <string> api-name: "SwagRadioGroup";
     in property <bool> api-help: true;
@@ -2714,6 +2764,7 @@ export component SwagBadge inherits Rectangle {
 
 export component SwagSelect inherits VerticalLayout {
     in property <string> name;
+    in property <string> state-key;
     in property <bool> animated: true;
     in property <string> api-name: "SwagSelect";
     in property <bool> api-help: true;
@@ -2963,7 +3014,7 @@ export component SwagSelect inherits VerticalLayout {
 }
 
         SwagApiHint { name: root.api-name; api-enabled: root.api-help;
-            if root.name != "": FormField { name: root.name; kind: root.multiple ? SwagFieldKind.multi-select : SwagFieldKind.select; value: root.multiple ? "" : root.value; values: root.values; field-enabled: root.enabled; }
+            if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: root.multiple ? SwagFieldKind.multi-select : SwagFieldKind.select; value: root.multiple ? "" : root.value; values: root.values; field-enabled: root.enabled; restored(state) => { let indices = InputLogic.selection-indices(root.options, state.values); if root.multiple { root.selected-indices = indices; } else { root.current-index = indices.length > 0 ? indices[0] : -1; }; } }
         }
 }
 
@@ -2984,6 +3035,9 @@ export component SwagMultiSelect inherits SwagSelect {
 
 export component SwagInput inherits VerticalLayout {
     in property <string> name;
+    in property <string> state-key;
+    callback restore-state(SwagFormValue);
+    restore-state(state) => { root.text = state.value; }
     in property <SwagFieldKind> form-kind: root.type == InputType.password ? SwagFieldKind.password : root.multiline ? SwagFieldKind.textarea : SwagFieldKind.text;
     in property <string> form-value: root.text;
     in property <bool> animated: true;
@@ -3232,7 +3286,7 @@ export component SwagInput inherits VerticalLayout {
         }
 
         SwagApiHint { name: root.api-name; api-enabled: root.api-help;
-            if root.name != "" || root.input-id != "": FormField { name: root.name != "" ? root.name : root.input-id; kind: root.form-kind; value: root.form-value; field-enabled: root.enabled; }
+            if root.name != "" || root.input-id != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name != "" ? root.name : root.input-id; kind: root.form-kind; value: root.form-value; field-enabled: root.enabled; restored(state) => { root.restore-state(state); } }
         }
 }
 
@@ -3251,6 +3305,9 @@ export component SwagTextArea inherits SwagInput {
 }
 
 export component SwagKeyCodeInput inherits VerticalLayout {
+    in property <string> state-key;
+    private property <bool> restoring-state: false;
+    if root.state-key != "": FormField { visible: false; state-key: root.state-key; value: root.value; values: root.cells; restored(state) => { root.restoring-state = true; root.cells = state.values; root.update(-1, ""); root.restoring-state = false; } }
     in property <string> name;
     in property <string> api-name: "SwagKeyCodeInput";
     in property <bool> api-help: true;
@@ -3282,7 +3339,7 @@ export component SwagKeyCodeInput inherits VerticalLayout {
         root.complete = result.complete;
         if index >= 0 { root.active-index = result.next-index; }
         else if root.active-index >= root.count { root.active-index = max(-1, root.count - 1); }
-        if root.value != previous-value {
+        if root.value != previous-value && !root.restoring-state {
             root.edited(root.value);
             if root.complete { root.completed(root.value); }
         }
@@ -3362,6 +3419,7 @@ export component SwagKeyCodeInput inherits VerticalLayout {
 }
 
 export component SwagMaskedInput inherits SwagInput {
+    restore-state(state) => { root.value = state.value; root.apply-mask(state.value, -1, 0, false); }
     form-kind: SwagFieldKind.masked;
     form-value: root.value;
     api-name: "SwagMaskedInput";
@@ -3597,6 +3655,7 @@ export component SwagCircularProgress inherits Rectangle {
 
 export component SwagSlider inherits Rectangle {
     in property <string> name;
+    in property <string> state-key;
     in property <bool> animated: true;
     in property <string> api-name: "SwagSlider";
     in property <bool> api-help: true;
@@ -3687,7 +3746,7 @@ export component SwagSlider inherits Rectangle {
     }
 
     SwagApiHint { name: root.api-name; api-enabled: root.api-help;
-        if root.name != "": FormField { name: root.name; kind: SwagFieldKind.slider; value: root.value; number: root.value; field-enabled: root.enabled; }
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.slider; value: root.value; number: root.value; field-enabled: root.enabled; restored(state) => { root.value = root.normalize(state.number); } }
     }
 }
 
@@ -3697,6 +3756,7 @@ export component liquid-slider inherits SwagSlider {
 
 export component SwagNumberInput inherits Rectangle {
     in property <string> name;
+    in property <string> state-key;
     in property <string> api-name: "SwagNumberInput";
     in property <bool> api-help: true;
 
@@ -3765,12 +3825,13 @@ export component SwagNumberInput inherits Rectangle {
     }
 
     SwagApiHint { name: root.api-name; api-enabled: root.api-help;
-        if root.name != "": FormField { name: root.name; kind: SwagFieldKind.number; value: editor.text; number: WidgetLogic.parse-number(editor.text, root.value, root.minimum, root.maximum, root.step); field-enabled: root.enabled; }
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.number; value: editor.text; number: WidgetLogic.parse-number(editor.text, root.value, root.minimum, root.maximum, root.step); field-enabled: root.enabled; restored(state) => { root.value = root.normalized(state.number); } }
     }
 }
 
 export component SwagChip inherits Rectangle {
     in property <string> name;
+    in property <string> state-key;
     in property <bool> animated: true;
     in property <string> api-name: "SwagChip";
     in property <bool> api-help: true;
@@ -3811,7 +3872,7 @@ export component SwagChip inherits Rectangle {
     accessible-action-default => { root.activate(); }
 
     SwagApiHint { name: root.api-name; api-enabled: root.api-help;
-        if root.name != "": FormField { name: root.name; kind: SwagFieldKind.toggle; value: root.selected ? "true" : "false"; checked: root.selected; field-enabled: root.enabled; }
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.toggle; value: root.selected ? "true" : "false"; checked: root.selected; field-enabled: root.enabled; restored(state) => { root.selected = state.checked; } }
     }
 }
 
@@ -4239,6 +4300,7 @@ export component SwagTreeView inherits Rectangle {
 
 export component SwagDatePicker inherits Rectangle {
     in property <string> name;
+    in property <string> state-key;
     in property <string> api-name: "SwagDatePicker";
     in property <bool> api-help: true;
 
@@ -4312,12 +4374,13 @@ export component SwagDatePicker inherits Rectangle {
     }
 
     SwagApiHint { name: root.api-name; api-enabled: root.api-help;
-        if root.name != "": FormField { name: root.name; kind: SwagFieldKind.date; value: root.value.year + "-" + (root.value.month < 10 ? "0" : "") + root.value.month + "-" + (root.value.day < 10 ? "0" : "") + root.value.day; field-enabled: root.enabled; }
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.date; state-values: ["" + root.value.year, "" + root.value.month, "" + root.value.day]; value: root.value.year + "-" + (root.value.month < 10 ? "0" : "") + root.value.month + "-" + (root.value.day < 10 ? "0" : "") + root.value.day; field-enabled: root.enabled; restored(state) => { if state.values.length == 3 { root.value = WidgetLogic.bound-date({ year: round(WidgetLogic.parse-number(state.values[0], root.value.year, 1, 9999, 1)), month: round(WidgetLogic.parse-number(state.values[1], root.value.month, 1, 12, 1)), day: round(WidgetLogic.parse-number(state.values[2], root.value.day, 1, 31, 1)) }, root.minimum, root.maximum); }; } }
     }
 }
 
 export component SwagTimePicker inherits Rectangle {
     in property <string> name;
+    in property <string> state-key;
     in property <string> api-name: "SwagTimePicker";
     in property <bool> api-help: true;
 
@@ -4366,11 +4429,12 @@ export component SwagTimePicker inherits Rectangle {
     }
 
     SwagApiHint { name: root.api-name; api-enabled: root.api-help;
-        if root.name != "": FormField { name: root.name; kind: SwagFieldKind.time; value: WidgetLogic.time-label(root.value); field-enabled: root.enabled; }
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.time; state-number: root.value.hour * 60 + root.value.minute; value: WidgetLogic.time-label(root.value); field-enabled: root.enabled; restored(state) => { root.value = { hour: clamp(floor(state.number / 60), 0, 23), minute: clamp(round(mod(state.number, 60)), 0, 59) }; } }
     }
 }
 
 export component SwagChart inherits Rectangle {
+    private property <int> chart-id;
     in property <[float]> data;
     in property <[SwagChartSeries]> series;
     in property <[string]> labels;
@@ -4378,6 +4442,7 @@ export component SwagChart inherits Rectangle {
     in property <color> tint: SwagTheme.accent;
     in property <bool> smooth: true;
     in property <bool> downsample: true;
+    in property <PerformanceMode> performance-mode: SwagConfig.performance-mode;
     in property <bool> auto-range: true;
     in property <float> minimum: 0;
     in property <float> maximum: 100;
@@ -4393,13 +4458,17 @@ export component SwagChart inherits Rectangle {
     in property <string> unit;
     in property <string> api-name: "SwagChart";
     in property <bool> api-help: true;
+    private property <bool> render-active: root.performance-mode != PerformanceMode.super-performance || visibility.on-lazy-screen;
     private property <int> candidate-index: !touch.has-hover || !root.interactive || root.geometry.count <= 0 ? -1 : clamp(root.kind == ChartKind.horizontal-bars ? floor(touch.mouse-y / max(1px, plot.height) * root.geometry.count) : root.kind == ChartKind.bars || root.kind == ChartKind.steam ? floor(touch.mouse-x / max(1px, plot.width) * root.geometry.count) : round(touch.mouse-x / max(1px, plot.width) * (root.geometry.count - 1)), 0, root.geometry.count - 1);
     out property <int> hovered-index: root.kind == ChartKind.donut ? (touch.has-hover && root.interactive ? root.donut-index : -1) : root.candidate-index >= 0 && root.candidate-index < root.geometry.samples.length && root.geometry.samples[root.candidate-index].valid ? root.candidate-index : -1;
     callback selected(int, float);
     callback hovered(int, float);
     private property <bool> legend: root.show-legend && root.series.length > 1 && root.kind != ChartKind.donut && root.series[0].name != "";
     private property <bool> axes: root.show-axes && root.kind != ChartKind.donut;
-    private property <SwagChartGeometry> geometry: WidgetLogic.chart(root.series, root.data, root.labels, { kind: root.kind, width: plot.width / 1px, height: plot.height / 1px, minimum: root.minimum, maximum: root.maximum, auto-range: root.auto-range, include-zero: root.include-zero, smooth: root.smooth, downsample: root.downsample, tint: root.tint });
+    private property <SwagChartGeometry> geometry;
+    init => { root.chart-id = WidgetLogic.allocate-chart(); root.geometry = root.prepared-geometry; }
+    changed prepared-geometry => { root.geometry = root.prepared-geometry; }
+    private property <SwagChartGeometry> prepared-geometry: root.render-active ? WidgetLogic.chart(root.series, root.data, root.labels, { kind: root.kind, width: plot.width / 1px, height: plot.height / 1px, minimum: root.minimum, maximum: root.maximum, auto-range: root.auto-range, include-zero: root.include-zero, smooth: root.smooth, downsample: root.downsample, performance-mode: root.performance-mode, tint: root.tint, cache-id: root.performance-mode == PerformanceMode.super-performance ? root.chart-id : 0 }) : { shapes: [], samples: [], ticks: [], labels: [], count: 0 };
     private property <float> hover-value: root.hovered-index >= 0 && root.hovered-index < root.geometry.samples.length ? root.geometry.samples[root.hovered-index].value : 0;
     private property <string> hover-label: root.hovered-index >= 0 && root.hovered-index < root.geometry.samples.length ? root.geometry.samples[root.hovered-index].label : "";
     private property <float> angle: atan2((touch.mouse-y - plot.height / 2) / 1px, (touch.mouse-x - plot.width / 2) / 1px) / 1deg;
@@ -4418,6 +4487,11 @@ export component SwagChart inherits Rectangle {
     background: root.kind == ChartKind.steam ? (SwagTheme.light ? #edf4f8 : #101923) : transparent;
     accessible-role: groupbox;
     accessible-label: root.api-name;
+    visibility := SwagEvents {
+        lazy-screen-enabled: root.performance-mode == PerformanceMode.super-performance;
+        lazy-margin: 200px;
+        lazy-once: false;
+    }
     for tick in root.geometry.ticks: Text {
         visible: root.axes;
         x: 0px; y: plot.y + tick.position * 1px - 7px;
@@ -4443,6 +4517,7 @@ export component SwagChart inherits Rectangle {
         }
     }
     plot := Rectangle {
+        cache-rendering-hint: root.performance-mode == PerformanceMode.super-performance;
         x: root.axes ? 50px : 5px; y: root.legend ? 30px : 8px;
         width: max(0px, root.width - self.x - (root.axes ? 20px : 5px));
         height: max(0px, root.height - self.y - (root.axes ? 28px : 8px));

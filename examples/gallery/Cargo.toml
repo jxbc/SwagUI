@@ -1,6 +1,6 @@
 [package]
 name = "swag-ui-gallery"
-version = "1.4.0-jelly"
+version = "1.4.4"
 edition = "2024"
 publish = false
 
@@ -17,5 +17,6 @@ slint-build = { version = "=1.19.1", features = ["experimental-module-builds"] }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 
 [dev-dependencies]
+i-slint-core = { version = "=1.19.1", default-features = false, features = ["std"] }
 slint = { version = "=1.19.1", default-features = false, features = ["renderer-software"] }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }

@@ -3,6 +3,173 @@ slint::include_modules!();
 use slint::Global;
 use slint::Model;
 
+#[derive(Clone, Debug, Default)]
+pub struct SwagStateUpdate {
+    pub key: String,
+    pub value: String,
+    pub checked: bool,
+    pub number: f32,
+    pub values: Vec<String>,
+}
+
+#[derive(Debug)]
+pub enum SwagStateSendError {
+    EmptyKey,
+    QueueFull,
+    Closed,
+    EventLoop(slint::EventLoopError),
+}
+
+impl std::fmt::Display for SwagStateSendError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyKey => formatter.write_str("State key is empty"),
+            Self::QueueFull => formatter.write_str("State update queue is full"),
+            Self::Closed => formatter.write_str("State receiver is closed"),
+            Self::EventLoop(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for SwagStateSendError {}
+
+#[derive(Default)]
+struct StateUpdateQueue {
+    updates: std::sync::Mutex<(std::collections::HashMap<String, SwagStateUpdate>, usize)>,
+    pending: std::sync::atomic::AtomicBool,
+    closed: std::sync::atomic::AtomicBool,
+}
+
+struct StateDispatchGuard {
+    queue: std::sync::Arc<StateUpdateQueue>,
+    completed: bool,
+}
+
+impl Drop for StateDispatchGuard {
+    fn drop(&mut self) {
+        if !self.completed {
+            self.queue
+                .closed
+                .store(true, std::sync::atomic::Ordering::Release);
+            let mut pending = self
+                .queue
+                .updates
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            pending.0.clear();
+            pending.1 = 0;
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct SwagStateSender {
+    queue: std::sync::Arc<StateUpdateQueue>,
+    dispatch: std::sync::Arc<
+        dyn Fn(StateDispatchGuard) -> Result<(), slint::EventLoopError> + Send + Sync,
+    >,
+}
+
+impl SwagStateUpdate {
+    fn bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self.key.capacity()
+            + self.value.capacity()
+            + self.values.capacity() * std::mem::size_of::<String>()
+            + self.values.iter().map(String::capacity).sum::<usize>()
+    }
+}
+
+impl SwagStateSender {
+    pub fn send(&self, mut update: SwagStateUpdate) -> Result<(), SwagStateSendError> {
+        use std::sync::atomic::Ordering;
+        if update.key.is_empty() {
+            return Err(SwagStateSendError::EmptyKey);
+        }
+        let mut pending = self
+            .queue
+            .updates
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if self.queue.closed.load(Ordering::Acquire) {
+            return Err(SwagStateSendError::Closed);
+        }
+        let previous = pending
+            .0
+            .get_key_value(&update.key)
+            .map(|(key, value)| (key.capacity() + value.bytes(), key.capacity()));
+        let old = previous.map_or(0, |entry| entry.0);
+        let bytes = update.bytes() - update.key.capacity()
+            + previous.map_or(update.key.capacity(), |entry| entry.1);
+        if (pending.0.len() >= 4096 && !pending.0.contains_key(&update.key))
+            || pending.1.saturating_sub(old).saturating_add(bytes) > 4 * 1024 * 1024
+        {
+            return Err(SwagStateSendError::QueueFull);
+        }
+        pending.1 = pending.1 - old + bytes;
+        let key = std::mem::take(&mut update.key);
+        pending.0.insert(key, update);
+        let dispatch = !self.queue.pending.swap(true, Ordering::AcqRel);
+        drop(pending);
+        if dispatch {
+            (self.dispatch)(StateDispatchGuard {
+                queue: self.queue.clone(),
+                completed: false,
+            })
+            .map_err(SwagStateSendError::EventLoop)?;
+        }
+        Ok(())
+    }
+}
+
+pub fn state_sender<C>(window: &C) -> SwagStateSender
+where
+    C: slint::ComponentHandle + 'static,
+    for<'a> SwagState<'a>: slint::Global<'a, C>,
+{
+    let weak = window.as_weak();
+    SwagStateSender {
+        queue: Default::default(),
+        dispatch: std::sync::Arc::new(move |guard| {
+            weak.upgrade_in_event_loop(move |window| {
+                let weak = window.as_weak();
+                slint::Timer::single_shot(std::time::Duration::from_millis(16), move || {
+                    let mut guard = guard;
+                    let Some(window) = weak.upgrade() else {
+                        return;
+                    };
+                    let updates = {
+                        let mut pending = guard
+                            .queue
+                            .updates
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner());
+                        let updates = std::mem::take(&mut pending.0);
+                        pending.1 = 0;
+                        guard
+                            .queue
+                            .pending
+                            .store(false, std::sync::atomic::Ordering::Release);
+                        updates
+                    };
+                    let state = window.global::<SwagState>();
+                    for (key, update) in updates {
+                        let key: slint::SharedString = key.into();
+                        let mut value = state.invoke_get(key.clone());
+                        value.value = update.value.into();
+                        value.checked = update.checked;
+                        value.number = update.number;
+                        value.values =
+                            widget_model(update.values.into_iter().map(Into::into).collect());
+                        state.invoke_set(key, value);
+                    }
+                    guard.completed = true;
+                });
+            })
+        }),
+    }
+}
+
 fn initialize_globals<F>(globals: &std::rc::Rc<swaguiSharedGlobals>, window: F)
 where
     F: Fn() -> Option<std::rc::Rc<dyn slint::platform::WindowAdapter>> + 'static,
@@ -28,6 +195,10 @@ where
         &FormLogic(globals.global_FormLogic.clone(), Default::default()),
         window.clone(),
     );
+    initialize_state(&SwagState(
+        globals.global_SwagState.clone(),
+        Default::default(),
+    ));
     #[cfg(feature = "files")]
     initialize_files(
         &FileLogic(globals.global_FileLogic.clone(), Default::default()),
@@ -71,6 +242,124 @@ struct EventSubscription {
     lazy_fired: std::pin::Pin<Box<i_slint_core::Property<bool>>>,
     screen_state: std::cell::Cell<Option<bool>>,
     lazy_state: std::cell::Cell<Option<bool>>,
+    lazy_delivered: std::cell::Cell<Option<bool>>,
+    lazy_sample: std::cell::Cell<Option<(f32, i_slint_core::animations::Instant, f32)>>,
+    lazy_runtime: std::rc::Rc<LazyRuntime>,
+}
+
+struct LazyRuntime {
+    window: WindowGetter,
+    epoch: std::pin::Pin<Box<i_slint_core::Property<u64>>>,
+    idle: slint::Timer,
+    last_motion: std::cell::Cell<i_slint_core::animations::Instant>,
+    preparation: slint::Timer,
+    queue: std::cell::RefCell<Vec<(std::rc::Weak<EventSubscription>, f32)>>,
+    last_batch: std::cell::Cell<i_slint_core::animations::Instant>,
+    batch_used: std::cell::Cell<usize>,
+}
+
+impl LazyRuntime {
+    fn now(&self) -> i_slint_core::animations::Instant {
+        (self.window)()
+            .map(|adapter| {
+                i_slint_core::animations::Instant::now(
+                    i_slint_core::window::WindowInner::from_pub(adapter.window()).context(),
+                )
+            })
+            .unwrap_or_default()
+    }
+
+    fn motion(self: &std::rc::Rc<Self>) {
+        self.last_motion.set(self.now());
+        if !self.idle.running() {
+            self.schedule_idle(std::time::Duration::from_millis(120));
+        }
+    }
+
+    fn schedule_idle(self: &std::rc::Rc<Self>, delay: std::time::Duration) {
+        let weak = std::rc::Rc::downgrade(self);
+        self.idle
+            .start(slint::TimerMode::SingleShot, delay, move || {
+                let Some(runtime) = weak.upgrade() else {
+                    return;
+                };
+
+                let elapsed = runtime.now() - runtime.last_motion.get();
+                let duration = std::time::Duration::from_millis(120);
+                if elapsed < duration {
+                    runtime.schedule_idle(duration - elapsed);
+                } else {
+                    runtime
+                        .epoch
+                        .as_ref()
+                        .set(runtime.epoch.as_ref().get_untracked().wrapping_add(1));
+                }
+            });
+    }
+
+    fn enqueue(self: &std::rc::Rc<Self>, subscription: &std::rc::Rc<EventSubscription>) {
+        let Some(marker) = subscription.marker.upgrade() else {
+            return;
+        };
+        let bounds = event_bounds(&marker);
+        let viewport = event_viewport(&marker);
+        let distance = (bounds.min_y() - viewport.max_y())
+            .max(viewport.min_y() - bounds.max_y())
+            .max(0.0);
+        let weak = std::rc::Rc::downgrade(subscription);
+        {
+            let mut queue = self.queue.borrow_mut();
+            queue.retain(|(entry, _)| entry.strong_count() > 0);
+            if !queue
+                .iter()
+                .any(|(entry, _)| std::rc::Weak::ptr_eq(entry, &weak))
+            {
+                queue.push((weak, distance));
+            }
+        }
+        if !self.preparation.running() {
+            self.prepare(std::time::Duration::ZERO);
+        }
+    }
+
+    fn prepare(self: &std::rc::Rc<Self>, delay: std::time::Duration) {
+        let weak = std::rc::Rc::downgrade(self);
+        self.preparation
+            .start(slint::TimerMode::SingleShot, delay, move || {
+                let Some(runtime) = weak.upgrade() else {
+                    return;
+                };
+                let now = runtime.now();
+                if now - runtime.last_batch.get() >= std::time::Duration::from_millis(16) {
+                    runtime.last_batch.set(now);
+                    runtime.batch_used.set(0);
+                }
+                runtime
+                    .queue
+                    .borrow_mut()
+                    .sort_by(|a, b| b.1.total_cmp(&a.1));
+                let start = std::time::Instant::now();
+                while runtime.batch_used.get() < 2
+                    && start.elapsed() < std::time::Duration::from_millis(2)
+                {
+                    let next = runtime.queue.borrow_mut().pop();
+                    let Some((weak, _)) = next else {
+                        break;
+                    };
+                    if let Some(subscription) = weak.upgrade()
+                        && subscription.lazy_state.get() == Some(true)
+                        && subscription.lazy_delivered.get() != Some(true)
+                        && subscription.marker.upgrade().is_some()
+                    {
+                        subscription.deliver_lazy(true);
+                        runtime.batch_used.set(runtime.batch_used.get() + 1);
+                    }
+                }
+                if !runtime.queue.borrow().is_empty() {
+                    runtime.prepare(std::time::Duration::from_millis(16));
+                }
+            });
+    }
 }
 
 type EventHookChain =
@@ -229,6 +518,20 @@ fn selection_data(
 }
 
 impl EventSubscription {
+    fn deliver_lazy(&self, state: bool) {
+        if state {
+            self.lazy_fired.as_ref().set(true);
+        }
+        if self.lazy_delivered.replace(Some(state)) == Some(state) {
+            return;
+        }
+        self.send(EventMessage {
+            kind: SwagEventKind::Lazy,
+            state,
+            ..Default::default()
+        });
+    }
+
     fn send(&self, message: EventMessage) {
         if self.marker.upgrade().is_some() {
             (self.emit)(message);
@@ -260,7 +563,44 @@ impl EventSubscription {
                     let viewport = event_viewport(&marker);
                     let margin = subscription.options.lazy_margin.max(0.0)
                         + viewport.height() * subscription.options.lazy_percent.max(0.0) / 100.0;
-                    let lazy_viewport = viewport.inflate(0.0, margin);
+                    let mut before = margin;
+                    let mut after = margin;
+                    if subscription.options.lazy_adaptive {
+                        let runtime = &subscription.lazy_runtime;
+                        let _ = runtime.epoch.as_ref().get();
+                        let now = runtime.now();
+                        let y = bounds.origin.y;
+                        let mut velocity = 0.0;
+                        if let Some((previous, time, speed)) = subscription.lazy_sample.get() {
+                            let elapsed = (now - time).as_secs_f32() * 1000.0;
+                            if (y - previous).abs() > 0.5 {
+                                velocity = if elapsed <= 200.0 {
+                                    speed * 0.25 + (previous - y) / elapsed.max(1.0) * 0.75
+                                } else {
+                                    0.0
+                                };
+                                subscription.lazy_sample.set(Some((y, now, velocity)));
+                                runtime.motion();
+                            } else if elapsed < 120.0 {
+                                velocity = speed;
+                            } else {
+                                subscription.lazy_sample.set(Some((y, now, 0.0)));
+                            }
+                        } else {
+                            subscription.lazy_sample.set(Some((y, now, 0.0)));
+                        }
+                        let lead = (velocity.abs() * 80.0).min(600.0);
+                        if velocity > 0.0 {
+                            after += lead;
+                        } else {
+                            before += lead;
+                        }
+                    }
+                    let lazy_viewport = i_slint_core::lengths::LogicalRect::new(
+                        viewport.origin - i_slint_core::lengths::LogicalVector::new(0.0, before),
+                        viewport.size
+                            + i_slint_core::lengths::LogicalSize::new(0.0, before + after),
+                    );
                     Some((
                         bounds.intersects(&viewport),
                         !viewport.is_empty() && bounds.intersects(&lazy_viewport),
@@ -283,16 +623,21 @@ impl EventSubscription {
                     if subscription.options.lazy
                         && (!subscription.options.lazy_once
                             || !subscription.lazy_fired.as_ref().get())
-                        && subscription.lazy_state.replace(Some(*lazy)) != Some(*lazy)
                     {
-                        if *lazy {
-                            subscription.lazy_fired.as_ref().set(true);
+                        let changed = subscription.lazy_state.replace(Some(*lazy)) != Some(*lazy);
+                        if changed
+                            || (*screen && *lazy && subscription.lazy_delivered.get() != Some(true))
+                        {
+                            if *lazy
+                                && !*screen
+                                && subscription.options.lazy_adaptive
+                                && subscription.lazy_delivered.get() != Some(true)
+                            {
+                                subscription.lazy_runtime.enqueue(&subscription);
+                            } else {
+                                subscription.deliver_lazy(*lazy);
+                            }
                         }
-                        subscription.send(EventMessage {
-                            kind: SwagEventKind::Lazy,
-                            state: *lazy,
-                            ..Default::default()
-                        });
                     }
                 },
             );
@@ -849,6 +1194,16 @@ fn initialize_events(logic: &EventLogic<'_>, window: WindowGetter) {
     >::new()));
     let weak_logic = logic.as_weak();
     let refresh_subscriptions = subscriptions.clone();
+    let lazy_runtime = std::rc::Rc::new(LazyRuntime {
+        window: window.clone(),
+        epoch: Default::default(),
+        idle: Default::default(),
+        last_motion: Default::default(),
+        preparation: Default::default(),
+        queue: Default::default(),
+        last_batch: Default::default(),
+        batch_used: Default::default(),
+    });
     logic.on_refresh(move |id| {
         if let Some(subscription) = refresh_subscriptions.borrow().get(&id).cloned() {
             subscription.trackers.borrow_mut().clear();
@@ -868,12 +1223,13 @@ fn initialize_events(logic: &EventLogic<'_>, window: WindowGetter) {
         if pending.replace(true) {
             return;
         }
-        let (subscriptions, requests, pending, weak_logic, window) = (
+        let (subscriptions, requests, pending, weak_logic, window, lazy_runtime) = (
             subscriptions.clone(),
             requests.clone(),
             pending.clone(),
             weak_logic.clone(),
             window.clone(),
+            lazy_runtime.clone(),
         );
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             pending.set(false);
@@ -907,7 +1263,16 @@ fn initialize_events(logic: &EventLogic<'_>, window: WindowGetter) {
             }
             let requests = std::mem::take(&mut *requests.borrow_mut());
             for (id, options) in requests {
-                subscriptions.borrow_mut().remove(&id);
+                let previous = subscriptions.borrow_mut().remove(&id);
+                let delivered = if options.lazy_adaptive {
+                    previous
+                        .as_ref()
+                        .filter(|previous| previous.options.lazy_adaptive)
+                        .and_then(|previous| previous.lazy_delivered.get())
+                } else {
+                    None
+                };
+                drop(previous);
                 if !event_options_enabled(&options) {
                     continue;
                 }
@@ -946,6 +1311,9 @@ fn initialize_events(logic: &EventLogic<'_>, window: WindowGetter) {
                     lazy_fired: Default::default(),
                     screen_state: Default::default(),
                     lazy_state: Default::default(),
+                    lazy_delivered: std::cell::Cell::new(delivered),
+                    lazy_sample: Default::default(),
+                    lazy_runtime: lazy_runtime.clone(),
                 });
                 subscription.observe();
                 if subscription.options.pointer
@@ -967,6 +1335,73 @@ impl SwagFormData {
     pub fn field(&self, name: &str) -> Option<SwagFormValue> {
         self.fields.iter().find(|field| field.name == name)
     }
+}
+
+fn initialize_state(logic: &SwagState<'_>) {
+    use i_slint_core::properties::Property;
+    use std::{cell::RefCell, collections::HashMap, rc::Rc};
+    let entries = Rc::new(RefCell::new(HashMap::<
+        slint::SharedString,
+        std::pin::Pin<Rc<Property<Option<SwagFormValue>>>>,
+    >::new()));
+    let entry = {
+        let entries = entries.clone();
+        Rc::new(move |key: slint::SharedString| {
+            entries
+                .borrow_mut()
+                .entry(key)
+                .or_insert_with(|| Rc::pin(Property::new(None)))
+                .clone()
+        })
+    };
+    let read = entry.clone();
+    logic.on_get(move |key| read(key).as_ref().get().unwrap_or_default());
+    let read = entry.clone();
+    logic.on_contains(move |key| read(key).as_ref().get().is_some());
+    let write = Rc::new(move |key: slint::SharedString, mut value: SwagFormValue| {
+        let target = entry(key);
+        let previous = target.as_ref().get_untracked();
+        if let Some(previous) = &previous
+            && (previous.values == value.values
+                || (previous.values.row_count() == value.values.row_count()
+                    && previous.values.iter().eq(value.values.iter())))
+        {
+            value.values = previous.values.clone();
+        } else {
+            value.values = if value.values.row_count() == 0 {
+                Default::default()
+            } else {
+                widget_model(value.values.iter().collect())
+            };
+        }
+        target.set(Some(value));
+    });
+    let set = write.clone();
+    logic.on_set(move |key, value| {
+        if !key.is_empty() {
+            set(key, value);
+        }
+    });
+    logic.on_update(move |values| {
+        for value in values.iter() {
+            if !value.name.is_empty() {
+                write(value.name.clone(), value);
+            }
+        }
+    });
+    let remove = entries.clone();
+    logic.on_remove(move |key| {
+        let entry = remove.borrow_mut().remove(&key);
+        if let Some(entry) = entry {
+            entry.set(None);
+        }
+    });
+    logic.on_clear(move || {
+        let previous = std::mem::take(&mut *entries.borrow_mut());
+        for entry in previous.into_values() {
+            entry.set(None);
+        }
+    });
 }
 
 fn initialize_forms(logic: &FormLogic<'_>, window: WindowGetter) {
@@ -1270,32 +1705,39 @@ fn shift_date(date: SwagDate, delta: i32) -> SwagDate {
     public_date(chrono::NaiveDate::from_num_days_from_ce_opt(day as i32).unwrap())
 }
 
-fn chart_render_samples(
-    points: &[SwagChartSample],
+fn chart_sample_indices(
+    count: usize,
+    point: impl Fn(usize) -> (f32, f32),
     downsample: bool,
-) -> std::borrow::Cow<'_, [SwagChartSample]> {
-    if !downsample || points.len() < 2 {
-        return std::borrow::Cow::Borrowed(points);
+) -> Option<Vec<usize>> {
+    if !downsample || count < 2 {
+        return None;
     }
-    let origin = points[0].x;
-    let buckets = (points.last().unwrap().x - origin).ceil().max(1.0) as usize;
-    if points.len() <= buckets.saturating_mul(4) {
-        return std::borrow::Cow::Borrowed(points);
+    let origin = point(0).0;
+    let buckets = (point(count - 1).0 - origin).ceil().max(1.0) as usize;
+    if count <= buckets.saturating_mul(4) {
+        return None;
     }
-    let mut sampled = Vec::with_capacity(buckets.saturating_mul(4).min(points.len()));
+    let mut sampled = Vec::with_capacity(buckets.saturating_mul(4).min(count));
     let mut start = 0;
-    while start < points.len() {
-        let bucket = ((points[start].x - origin).floor().max(0.0) as usize).min(buckets - 1);
+    while start < count {
+        let (x, value) = point(start);
+        let bucket = ((x - origin).floor().max(0.0) as usize).min(buckets - 1);
         let mut end = start + 1;
         let (mut minimum, mut maximum) = (start, start);
-        while end < points.len()
-            && ((points[end].x - origin).floor().max(0.0) as usize).min(buckets - 1) == bucket
-        {
-            if points[end].value < points[minimum].value {
-                minimum = end;
+        let (mut minimum_value, mut maximum_value) = (value, value);
+        while end < count {
+            let (x, value) = point(end);
+            if ((x - origin).floor().max(0.0) as usize).min(buckets - 1) != bucket {
+                break;
             }
-            if points[end].value > points[maximum].value {
+            if value < minimum_value {
+                minimum = end;
+                minimum_value = value;
+            }
+            if value > maximum_value {
                 maximum = end;
+                maximum_value = value;
             }
             end += 1;
         }
@@ -1304,13 +1746,471 @@ fn chart_render_samples(
         let mut previous = None;
         for index in indices {
             if previous != Some(index) {
-                sampled.push(points[index].clone());
+                sampled.push(index);
                 previous = Some(index);
             }
         }
         start = end;
     }
-    std::borrow::Cow::Owned(sampled)
+    Some(sampled)
+}
+
+fn chart_render_samples(
+    points: &[SwagChartSample],
+    downsample: bool,
+) -> std::borrow::Cow<'_, [SwagChartSample]> {
+    match chart_sample_indices(
+        points.len(),
+        |index| (points[index].x, points[index].value),
+        downsample,
+    ) {
+        Some(indices) => std::borrow::Cow::Owned(
+            indices
+                .into_iter()
+                .map(|index| points[index].clone())
+                .collect(),
+        ),
+        None => std::borrow::Cow::Borrowed(points),
+    }
+}
+
+#[derive(Clone)]
+struct ChartSnapshot<T> {
+    chunks: std::rc::Rc<Vec<std::rc::Rc<Vec<T>>>>,
+    length: usize,
+}
+
+impl<T: Clone> ChartSnapshot<T> {
+    fn new(values: impl IntoIterator<Item = T>) -> Self {
+        let mut values = values.into_iter().peekable();
+        let mut chunks = Vec::new();
+        let mut length = 0;
+        while values.peek().is_some() {
+            let chunk: Vec<_> = values.by_ref().take(256).collect();
+            length += chunk.len();
+            chunks.push(std::rc::Rc::new(chunk));
+        }
+        Self {
+            chunks: std::rc::Rc::new(chunks),
+            length,
+        }
+    }
+    fn len(&self) -> usize {
+        self.length
+    }
+    fn get(&self, index: usize) -> Option<&T> {
+        self.chunks.get(index / 256)?.get(index % 256)
+    }
+    fn iter(&self) -> impl Iterator<Item = &T> {
+        self.chunks.iter().flat_map(|chunk| chunk.iter())
+    }
+    fn resize(&mut self, length: usize, mut read: impl FnMut(usize) -> T) {
+        let chunks = std::rc::Rc::make_mut(&mut self.chunks);
+        if length < self.length {
+            chunks.truncate(length.div_ceil(256));
+            if let Some(last) = chunks.last_mut() {
+                std::rc::Rc::make_mut(last).truncate((length - 1) % 256 + 1);
+            }
+        } else {
+            for index in self.length..length {
+                if index % 256 == 0 {
+                    chunks.push(std::rc::Rc::new(Vec::with_capacity(256)));
+                }
+                std::rc::Rc::make_mut(chunks.last_mut().unwrap()).push(read(index));
+            }
+        }
+        self.length = length;
+    }
+    fn set(&mut self, index: usize, value: T) {
+        if index < self.length {
+            std::rc::Rc::make_mut(&mut std::rc::Rc::make_mut(&mut self.chunks)[index / 256])
+                [index % 256] = value;
+        }
+    }
+}
+
+#[derive(Default)]
+struct ChartDirty {
+    reset: bool,
+    rows: std::collections::BTreeSet<usize>,
+    structure: Option<usize>,
+}
+
+struct ChartPeer {
+    dirty: std::rc::Rc<std::cell::RefCell<ChartDirty>>,
+    revision: std::pin::Pin<std::rc::Rc<i_slint_core::Property<u64>>>,
+    limit: std::cell::Cell<usize>,
+}
+
+impl i_slint_core::model::ModelChangeListener for ChartPeer {
+    fn row_changed(self: std::pin::Pin<&Self>, row: usize) {
+        if row < self.limit.get() {
+            let mut dirty = self.dirty.borrow_mut();
+            if !dirty.reset {
+                if dirty.rows.len() < 4096 {
+                    dirty.rows.insert(row);
+                } else {
+                    dirty.reset = true;
+                    dirty.rows.clear();
+                }
+            }
+            self.revision
+                .as_ref()
+                .set(self.revision.as_ref().get_untracked().wrapping_add(1));
+        }
+    }
+    fn row_added(self: std::pin::Pin<&Self>, index: usize, _: usize) {
+        let mut dirty = self.dirty.borrow_mut();
+        dirty.structure = Some(dirty.structure.map_or(index, |old| old.min(index)));
+        self.revision
+            .as_ref()
+            .set(self.revision.as_ref().get_untracked().wrapping_add(1));
+    }
+    fn row_removed(self: std::pin::Pin<&Self>, index: usize, count: usize) {
+        self.row_added(index, count);
+    }
+    fn reset(self: std::pin::Pin<&Self>) {
+        self.dirty.borrow_mut().reset = true;
+        self.revision
+            .as_ref()
+            .set(self.revision.as_ref().get_untracked().wrapping_add(1));
+    }
+}
+
+struct ChartSource<T: Clone + 'static> {
+    peer: std::pin::Pin<Box<i_slint_core::model::ModelChangeListenerContainer<ChartPeer>>>,
+    model: slint::ModelRc<T>,
+    snapshot: ChartSnapshot<T>,
+}
+
+impl<T: Clone + 'static> ChartSource<T> {
+    fn new(model: slint::ModelRc<T>) -> Self {
+        let peer = Box::pin(i_slint_core::model::ModelChangeListenerContainer::new(
+            ChartPeer {
+                dirty: std::rc::Rc::new(std::cell::RefCell::new(ChartDirty {
+                    reset: true,
+                    ..Default::default()
+                })),
+                revision: std::rc::Rc::pin(i_slint_core::Property::new(0)),
+                limit: std::cell::Cell::new(usize::MAX),
+            },
+        ));
+        model
+            .model_tracker()
+            .attach_peer(peer.as_ref().model_peer());
+        Self {
+            peer,
+            model,
+            snapshot: ChartSnapshot::new([]),
+        }
+    }
+    fn sync(
+        &mut self,
+        model: slint::ModelRc<T>,
+        limit: usize,
+    ) -> (
+        Option<std::collections::BTreeSet<usize>>,
+        std::collections::BTreeSet<usize>,
+    ) {
+        if self.model != model {
+            *self = Self::new(model);
+        }
+        let peer = self.peer.as_ref().get();
+        peer.limit.set(limit);
+        let _ = peer.revision.as_ref().get();
+        let dirty = std::mem::take(&mut *peer.dirty.borrow_mut());
+        let length = self.model.row_count().min(limit);
+        let old_length = self.snapshot.len();
+        if dirty.reset
+            || dirty
+                .structure
+                .is_some_and(|index| index < old_length.min(length))
+        {
+            self.snapshot = ChartSnapshot::new(self.model.iter().take(length));
+            return (None, (0..self.snapshot.chunks.len()).collect());
+        }
+        let mut chunks = std::collections::BTreeSet::new();
+        if old_length != length {
+            self.snapshot
+                .resize(length, |index| self.model.row_data(index).unwrap());
+            chunks.extend(old_length.min(length) / 256..length.div_ceil(256));
+        }
+        for &index in &dirty.rows {
+            if index < length {
+                if let Some(value) = self.model.row_data(index) {
+                    self.snapshot.set(index, value);
+                    chunks.insert(index / 256);
+                }
+            }
+        }
+        (
+            if old_length != length {
+                None
+            } else {
+                Some(dirty.rows)
+            },
+            chunks,
+        )
+    }
+}
+
+struct ChartBuckets {
+    key: (usize, usize, u32),
+    ranges: Vec<(usize, usize)>,
+    indices: Vec<Vec<usize>>,
+}
+
+struct ChartSeriesCache {
+    source: ChartSource<f32>,
+    extrema: Vec<(f64, f64, usize)>,
+    dirty: Option<std::collections::BTreeSet<usize>>,
+    buckets: Option<ChartBuckets>,
+}
+
+impl ChartSeriesCache {
+    fn sync(&mut self, model: slint::ModelRc<f32>) {
+        let (rows, chunks) = self.source.sync(model, usize::MAX);
+        match (&mut self.dirty, rows) {
+            (Some(old), Some(rows)) => old.extend(rows),
+            _ => self.dirty = None,
+        }
+        if self.dirty.as_ref().is_some_and(|rows| rows.len() > 4096) {
+            self.dirty = None;
+        }
+        self.extrema.resize(
+            self.source.snapshot.chunks.len(),
+            (f64::INFINITY, f64::NEG_INFINITY, 0),
+        );
+        for chunk in chunks {
+            if let Some(values) = self.source.snapshot.chunks.get(chunk) {
+                self.extrema[chunk] = values.iter().fold(
+                    (f64::INFINITY, f64::NEG_INFINITY, 0),
+                    |(min, max, gaps), value| {
+                        if value.is_finite() {
+                            (min.min(*value as f64), max.max(*value as f64), gaps)
+                        } else {
+                            (min, max, gaps + 1)
+                        }
+                    },
+                );
+            }
+        }
+    }
+    fn render_points(
+        &mut self,
+        projection: &ChartSamples,
+        downsample: bool,
+    ) -> Vec<SwagChartSample> {
+        let length = projection.values.len();
+        if !downsample || length < 2 || self.extrema.iter().any(|entry| entry.2 > 0) {
+            self.buckets = None;
+            return projection.render_points(downsample);
+        }
+        let origin = projection.x(0);
+        let count = (projection.x(length - 1) - origin).ceil().max(1.0) as usize;
+        if length <= count.saturating_mul(4) {
+            return projection.render_points(false);
+        }
+        let key = (projection.count, length, projection.width.to_bits());
+        let bucket =
+            |index| ((projection.x(index) - origin).floor().max(0.0) as usize).min(count - 1);
+        if self.buckets.as_ref().is_none_or(|cache| cache.key != key) {
+            let mut ranges = vec![(0, 0); count];
+            for index in 0..length {
+                let range = &mut ranges[bucket(index)];
+                if range.0 == range.1 {
+                    range.0 = index;
+                }
+                range.1 = index + 1;
+            }
+            self.buckets = Some(ChartBuckets {
+                key,
+                ranges,
+                indices: vec![Vec::new(); count],
+            });
+            self.dirty = None;
+        }
+        let cache = self.buckets.as_mut().unwrap();
+        let dirty = self.dirty.take().map(|rows| {
+            rows.into_iter()
+                .filter(|index| *index < length)
+                .map(bucket)
+                .collect::<std::collections::BTreeSet<_>>()
+        });
+        let changed: Vec<_> =
+            dirty.map_or_else(|| (0..count).collect(), |rows| rows.into_iter().collect());
+        for index in changed {
+            let (start, end) = cache.ranges[index];
+            if start == end {
+                continue;
+            }
+            let mut min = start;
+            let mut max = start;
+            for point in start + 1..end {
+                if projection.values.get(point).unwrap() < projection.values.get(min).unwrap() {
+                    min = point;
+                }
+                if projection.values.get(point).unwrap() > projection.values.get(max).unwrap() {
+                    max = point;
+                }
+            }
+            let mut indices = vec![start, min, max, end - 1];
+            indices.sort_unstable();
+            indices.dedup();
+            cache.indices[index] = indices;
+        }
+        self.dirty = Some(Default::default());
+        cache
+            .indices
+            .iter()
+            .flatten()
+            .map(|index| projection.point(*index, false))
+            .collect()
+    }
+}
+
+struct ChartCache {
+    series: std::cell::RefCell<Vec<ChartSeriesCache>>,
+    labels: std::cell::RefCell<ChartSource<slint::SharedString>>,
+}
+
+struct ChartSamples {
+    values: ChartSnapshot<f32>,
+    labels: std::rc::Rc<ChartSnapshot<slint::SharedString>>,
+    _cache: Option<std::rc::Rc<ChartCache>>,
+    count: usize,
+    width: f32,
+    height: f32,
+    minimum: f64,
+    range: f64,
+    kind: ChartKind,
+    series_index: usize,
+    series_count: usize,
+}
+
+impl ChartSamples {
+    fn x(&self, index: usize) -> f32 {
+        if self.count == 1 {
+            self.width / 2.0
+        } else {
+            index as f32 / (self.count - 1) as f32 * self.width
+        }
+    }
+
+    fn normalized(&self, value: f32) -> f32 {
+        ((value as f64 - self.minimum) / self.range).clamp(0.0, 1.0) as f32
+    }
+
+    fn point(&self, index: usize, with_label: bool) -> SwagChartSample {
+        let raw = self.values.get(index).copied().unwrap_or(f32::NAN);
+        let valid = raw.is_finite();
+        let value = if valid { raw } else { 0.0 };
+        let mut point = SwagChartSample {
+            x: self.x(index),
+            y: self.height * (1.0 - self.normalized(value)),
+            value,
+            valid,
+            index: index as i32,
+            label: if with_label {
+                self.labels
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| (index + 1).to_string().into())
+            } else {
+                Default::default()
+            },
+            ..Default::default()
+        };
+        if self.kind == ChartKind::Bars || (self.kind == ChartKind::Steam && self.series_index == 0)
+        {
+            let baseline = self.height * (1.0 - self.normalized(0.0));
+            let slot = self.width / self.count as f32;
+            let group = if self.kind == ChartKind::Steam {
+                1
+            } else {
+                self.series_count
+            };
+            point.width = (slot
+                * if self.kind == ChartKind::Steam {
+                    0.82
+                } else {
+                    0.7
+                }
+                / group as f32)
+                .max(0.0);
+            point.x = index as f32 * slot + slot * 0.15 + self.series_index as f32 * point.width;
+            point.height = if valid {
+                (point.y - baseline).abs()
+            } else {
+                0.0
+            };
+            point.y = point.y.min(baseline);
+        } else if self.kind == ChartKind::HorizontalBars {
+            let slot = self.height / self.count as f32;
+            let zero = self.width * self.normalized(0.0);
+            let end = self.width * self.normalized(value);
+            point.x = zero.min(end);
+            point.y = index as f32 * slot
+                + slot * 0.15
+                + self.series_index as f32 * slot * 0.7 / self.series_count as f32;
+            point.width = if valid { (end - zero).abs() } else { 0.0 };
+            point.height = slot * 0.7 / self.series_count as f32;
+        }
+        point
+    }
+
+    fn render_points(&self, downsample: bool) -> Vec<SwagChartSample> {
+        let mut points = Vec::new();
+        let mut offset = 0;
+        while offset < self.values.len() {
+            while offset < self.values.len() && !self.values.get(offset).unwrap().is_finite() {
+                offset += 1;
+            }
+            let start = offset;
+            while offset < self.values.len() && self.values.get(offset).unwrap().is_finite() {
+                offset += 1;
+            }
+            if start < offset {
+                if !points.is_empty() {
+                    points.push(SwagChartSample::default());
+                }
+                match chart_sample_indices(
+                    offset - start,
+                    |index| {
+                        (
+                            self.x(start + index),
+                            *self.values.get(start + index).unwrap(),
+                        )
+                    },
+                    downsample,
+                ) {
+                    Some(indices) => points.extend(
+                        indices
+                            .into_iter()
+                            .map(|index| self.point(start + index, false)),
+                    ),
+                    None => points.extend((start..offset).map(|index| self.point(index, false))),
+                }
+            }
+        }
+        points
+    }
+}
+
+impl slint::Model for ChartSamples {
+    type Data = SwagChartSample;
+    fn row_count(&self) -> usize {
+        self.count
+    }
+    fn row_data(&self, index: usize) -> Option<Self::Data> {
+        (index < self.count).then(|| self.point(index, true))
+    }
+    fn model_tracker(&self) -> &dyn slint::ModelTracker {
+        &()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
 }
 
 fn chart_line(points: &[SwagChartSample], kind: ChartKind, smooth: bool) -> String {
@@ -1374,13 +2274,25 @@ fn chart_geometry(
     labels: slint::ModelRc<slint::SharedString>,
     options: SwagChartOptions,
 ) -> SwagChartGeometry {
+    chart_geometry_cached(series, data, labels, options, None)
+}
+
+fn chart_geometry_cached(
+    series: slint::ModelRc<SwagChartSeries>,
+    data: slint::ModelRc<f32>,
+    labels: slint::ModelRc<slint::SharedString>,
+    options: SwagChartOptions,
+    cache: Option<std::rc::Rc<ChartCache>>,
+) -> SwagChartGeometry {
     use std::fmt::Write;
     series
         .model_tracker()
         .track_any_change(series.row_count(), i_slint_core::InternalToken);
-    labels
-        .model_tracker()
-        .track_any_change(labels.row_count(), i_slint_core::InternalToken);
+    if cache.is_none() {
+        labels
+            .model_tracker()
+            .track_any_change(labels.row_count(), i_slint_core::InternalToken);
+    }
     let width = if options.width.is_finite() {
         options.width.clamp(0.0, 100_000.0)
     } else {
@@ -1406,11 +2318,13 @@ fn chart_geometry(
     if options.kind == ChartKind::Donut {
         series_list.truncate(1);
     }
-    for series in &series_list {
-        series
-            .values
-            .model_tracker()
-            .track_any_change(series.values.row_count(), i_slint_core::InternalToken);
+    if cache.is_none() {
+        for series in &series_list {
+            series
+                .values
+                .model_tracker()
+                .track_any_change(series.values.row_count(), i_slint_core::InternalToken);
+        }
     }
     let count = series_list
         .iter()
@@ -1418,16 +2332,66 @@ fn chart_geometry(
         .max()
         .unwrap_or(0);
     if count == 0 {
+        if cache.is_some() {
+            for series in &series_list {
+                series
+                    .values
+                    .model_tracker()
+                    .track_any_change(0, i_slint_core::InternalToken);
+            }
+        }
         return Default::default();
     }
-    let (mut minimum, mut maximum) = series_list
-        .iter()
-        .flat_map(|s| s.values.iter())
-        .filter(|v| v.is_finite())
-        .fold(
-            (f64::INFINITY, f64::NEG_INFINITY),
-            |(minimum, maximum), value| (minimum.min(value as f64), maximum.max(value as f64)),
-        );
+    let (snapshots, labels, mut minimum, mut maximum) = if let Some(cache) = &cache {
+        let mut sources = cache.series.borrow_mut();
+        sources.truncate(series_list.len());
+        while sources.len() < series_list.len() {
+            let index = sources.len();
+            sources.push(ChartSeriesCache {
+                source: ChartSource::new(series_list[index].values.clone()),
+                extrema: Vec::new(),
+                dirty: None,
+                buckets: None,
+            });
+        }
+        let mut minimum = f64::INFINITY;
+        let mut maximum = f64::NEG_INFINITY;
+        let mut snapshots = Vec::new();
+        for (source, series) in sources.iter_mut().zip(&series_list) {
+            source.sync(series.values.clone());
+            for &(min, max, _) in &source.extrema {
+                minimum = minimum.min(min);
+                maximum = maximum.max(max);
+            }
+            snapshots.push(source.source.snapshot.clone());
+        }
+        let mut saved_labels = cache.labels.borrow_mut();
+        saved_labels.sync(labels, count);
+        (
+            snapshots,
+            std::rc::Rc::new(saved_labels.snapshot.clone()),
+            minimum,
+            maximum,
+        )
+    } else {
+        let snapshots: Vec<_> = series_list
+            .iter()
+            .map(|series| ChartSnapshot::new(series.values.iter()))
+            .collect();
+        let (minimum, maximum) = snapshots
+            .iter()
+            .flat_map(|values| values.iter().copied())
+            .filter(|value| value.is_finite())
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), value| {
+                (min.min(value as f64), max.max(value as f64))
+            });
+        (
+            snapshots,
+            std::rc::Rc::new(ChartSnapshot::new(labels.iter().take(count))),
+            minimum,
+            maximum,
+        )
+    };
     if options.include_zero {
         minimum = minimum.min(0.0);
         maximum = maximum.max(0.0);
@@ -1461,7 +2425,8 @@ fn chart_geometry(
     ];
     let label = |index: usize| {
         labels
-            .row_data(index)
+            .get(index)
+            .cloned()
             .unwrap_or_else(|| (index + 1).to_string().into())
     };
     let tick_text = |value: f32| -> slint::SharedString {
@@ -1479,67 +2444,47 @@ fn chart_geometry(
     let mut axis_labels = Vec::new();
     let mut shapes = Vec::new();
     let mut samples = slint::ModelRc::default();
-    for (series_index, series) in series_list.iter().enumerate() {
+    for (series_index, (series, values)) in series_list.iter().zip(snapshots).enumerate() {
         let tint = if series.tint.alpha() == 0 {
             palette[series_index % palette.len()]
         } else {
             series.tint
         };
-        let mut points = Vec::with_capacity(count);
-        for index in 0..count {
-            let raw = series.values.row_data(index).unwrap_or(f32::NAN);
-            let valid = raw.is_finite();
-            let value = if valid { raw } else { 0.0 };
-            let mut point = SwagChartSample {
-                x: if count == 1 {
-                    width / 2.0
+        let has_line = matches!(
+            options.kind,
+            ChartKind::Line | ChartKind::Area | ChartKind::Step
+        ) || (options.kind == ChartKind::Steam && series_index > 0);
+        let projected = options.performance_mode == PerformanceMode::SuperPerformance
+            && options.kind != ChartKind::Donut;
+        let projection = ChartSamples {
+            values,
+            labels: labels.clone(),
+            _cache: cache.clone(),
+            count,
+            width,
+            height,
+            minimum,
+            range,
+            kind: options.kind,
+            series_index,
+            series_count: series_list.len(),
+        };
+        let mut points = if projected {
+            if has_line {
+                if let Some(cache) = &cache {
+                    cache.series.borrow_mut()[series_index]
+                        .render_points(&projection, options.downsample)
                 } else {
-                    index as f32 / (count - 1) as f32 * width
-                },
-                y: height * (1.0 - normalized(value)),
-                value,
-                valid,
-                index: index as i32,
-                label: label(index),
-                ..Default::default()
-            };
-            if options.kind == ChartKind::Bars
-                || (options.kind == ChartKind::Steam && series_index == 0)
-            {
-                let slot = width / count as f32;
-                let group = if options.kind == ChartKind::Steam {
-                    1
-                } else {
-                    series_list.len()
-                };
-                point.width = (slot
-                    * if options.kind == ChartKind::Steam {
-                        0.82
-                    } else {
-                        0.7
-                    }
-                    / group as f32)
-                    .max(0.0);
-                point.x = index as f32 * slot + slot * 0.15 + series_index as f32 * point.width;
-                point.height = if valid {
-                    (point.y - baseline).abs()
-                } else {
-                    0.0
-                };
-                point.y = point.y.min(baseline);
-            } else if options.kind == ChartKind::HorizontalBars {
-                let slot = height / count as f32;
-                let zero = width * normalized(0.0);
-                let end = width * normalized(value);
-                point.x = zero.min(end);
-                point.y = index as f32 * slot
-                    + slot * 0.15
-                    + series_index as f32 * slot * 0.7 / series_list.len() as f32;
-                point.width = if valid { (end - zero).abs() } else { 0.0 };
-                point.height = slot * 0.7 / series_list.len() as f32;
+                    projection.render_points(options.downsample)
+                }
+            } else {
+                Vec::new()
             }
-            points.push(point);
-        }
+        } else {
+            (0..count)
+                .map(|index| projection.point(index, true))
+                .collect()
+        };
         if options.kind == ChartKind::Donut {
             if series_index > 0 {
                 break;
@@ -1600,13 +2545,9 @@ fn chart_geometry(
         let mut line = String::new();
         let mut area = String::new();
         let has_area = matches!(options.kind, ChartKind::Area | ChartKind::Step);
-        let has_line = matches!(
-            options.kind,
-            ChartKind::Line | ChartKind::Area | ChartKind::Step
-        ) || (options.kind == ChartKind::Steam && series_index > 0);
         if has_line {
             for run in points.split(|p| !p.valid).filter(|run| !run.is_empty()) {
-                let rendered = chart_render_samples(run, options.downsample);
+                let rendered = chart_render_samples(run, options.downsample && !projected);
                 let segment = chart_line(&rendered, options.kind, options.smooth);
                 line.push_str(&segment);
                 if has_area {
@@ -1621,7 +2562,11 @@ fn chart_geometry(
                 }
             }
         }
-        let points = widget_model(points);
+        let points: slint::ModelRc<SwagChartSample> = if projected {
+            std::rc::Rc::new(projection).into()
+        } else {
+            widget_model(points)
+        };
         if series_index == 0 {
             samples = points.clone();
         }
@@ -1683,7 +2628,37 @@ fn chart_geometry(
 
 fn initialize_widgets(logic: &WidgetLogic<'_>, window: WindowGetter) {
     use chrono::{Datelike, Timelike};
-    logic.on_chart(chart_geometry);
+    let chart_sequence = std::cell::Cell::new(0i32);
+    logic.on_allocate_chart(move || {
+        let id = chart_sequence.get().wrapping_add(1).max(1);
+        chart_sequence.set(id);
+        id
+    });
+    let charts =
+        std::cell::RefCell::new(std::collections::HashMap::<i32, std::rc::Weak<ChartCache>>::new());
+    logic.on_chart(move |series, data, labels, options| {
+        if options.performance_mode == PerformanceMode::SuperPerformance
+            && options.cache_id > 0
+            && options.kind != ChartKind::Donut
+        {
+            let mut charts = charts.borrow_mut();
+            charts.retain(|_, cache| cache.strong_count() > 0);
+            let cache = charts
+                .get(&options.cache_id)
+                .and_then(std::rc::Weak::upgrade)
+                .unwrap_or_else(|| {
+                    std::rc::Rc::new(ChartCache {
+                        series: Default::default(),
+                        labels: std::cell::RefCell::new(ChartSource::new(labels.clone())),
+                    })
+                });
+            charts.insert(options.cache_id, std::rc::Rc::downgrade(&cache));
+            drop(charts);
+            chart_geometry_cached(series, data, labels, options, Some(cache))
+        } else {
+            chart_geometry(series, data, labels, options)
+        }
+    });
     logic.on_chart_index(|points, turn| {
         points
             .iter()
@@ -2349,6 +3324,16 @@ fn initialize_input(logic: &InputLogic<'_>) {
             .iter()
             .position(|value| value == index)
             .map_or(-1, |position| position as i32)
+    });
+    logic.on_selection_indices(|options, values| {
+        let selected: std::collections::HashSet<_> = values.iter().collect();
+        widget_model(
+            options
+                .iter()
+                .enumerate()
+                .filter_map(|(index, value)| selected.contains(&value).then_some(index as i32))
+                .collect(),
+        )
     });
     logic.on_selection_values(|options, indices| {
         let mut values = Vec::new();
@@ -3268,6 +4253,340 @@ mod tests {
     #[cfg(feature = "files")]
     use super::{file_label, file_model};
     use slint::Model;
+
+    #[test]
+    fn incremental_charts_read_changed_rows_and_preserve_exact_geometry() {
+        use std::{
+            cell::{Cell, RefCell},
+            rc::Rc,
+        };
+        struct Counted {
+            source: Rc<slint::VecModel<f32>>,
+            reads: Cell<usize>,
+        }
+        impl slint::Model for Counted {
+            type Data = f32;
+            fn row_count(&self) -> usize {
+                self.source.row_count()
+            }
+            fn row_data(&self, row: usize) -> Option<f32> {
+                self.reads.set(self.reads.get() + 1);
+                self.source.row_data(row)
+            }
+            fn model_tracker(&self) -> &dyn slint::ModelTracker {
+                self.source.model_tracker()
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+        }
+        let values = Rc::new(slint::VecModel::from(
+            (0..100_000)
+                .map(|index| (index as f32 * 0.01).sin())
+                .collect::<Vec<_>>(),
+        ));
+        let counted = Rc::new(Counted {
+            source: values.clone(),
+            reads: Cell::new(0),
+        });
+        let data: slint::ModelRc<f32> = counted.clone().into();
+        let labels = Rc::new(slint::VecModel::from(Vec::<slint::SharedString>::new()));
+        let cache = Rc::new(super::ChartCache {
+            series: Default::default(),
+            labels: RefCell::new(super::ChartSource::new(labels.clone().into())),
+        });
+        let options = super::SwagChartOptions {
+            width: 700.0,
+            height: 240.0,
+            auto_range: true,
+            smooth: true,
+            downsample: true,
+            performance_mode: super::PerformanceMode::SuperPerformance,
+            ..Default::default()
+        };
+        let mut current = super::chart_geometry_cached(
+            Default::default(),
+            data.clone(),
+            labels.clone().into(),
+            options.clone(),
+            Some(cache.clone()),
+        );
+        let original = current.clone();
+        let original_value = original.samples.row_data(50_001).unwrap().value;
+        for (row, value) in [
+            (50_001, 100.0),
+            (50_002, -100.0),
+            (80, 0.25),
+            (70_000, f32::NAN),
+            (70_000, 0.25),
+        ] {
+            values.set_row_data(row, value);
+            counted.reads.set(0);
+            current = super::chart_geometry_cached(
+                Default::default(),
+                data.clone(),
+                labels.clone().into(),
+                options.clone(),
+                Some(cache.clone()),
+            );
+            assert_eq!(counted.reads.get(), 1);
+            let full = super::chart_geometry(
+                Default::default(),
+                data.clone(),
+                labels.clone().into(),
+                options.clone(),
+            );
+            assert_eq!(
+                current.shapes.row_data(0).unwrap().line,
+                full.shapes.row_data(0).unwrap().line
+            );
+            assert_eq!(
+                current.shapes.row_data(0).unwrap().area,
+                full.shapes.row_data(0).unwrap().area
+            );
+        }
+        assert_eq!(
+            original.samples.row_data(50_001).unwrap().value,
+            original_value
+        );
+        for append in [true, false] {
+            if append {
+                values.push(12.0);
+            } else {
+                values.remove(20);
+            }
+            current = super::chart_geometry_cached(
+                Default::default(),
+                data.clone(),
+                labels.clone().into(),
+                options.clone(),
+                Some(cache.clone()),
+            );
+            let full = super::chart_geometry(
+                Default::default(),
+                data.clone(),
+                labels.clone().into(),
+                options.clone(),
+            );
+            assert_eq!(
+                current.shapes.row_data(0).unwrap().line,
+                full.shapes.row_data(0).unwrap().line
+            );
+        }
+        labels.set_vec(
+            (0..100_000)
+                .map(|index| format!("Point {index}").into())
+                .collect::<Vec<_>>(),
+        );
+        current = super::chart_geometry_cached(
+            Default::default(),
+            data.clone(),
+            labels.clone().into(),
+            options.clone(),
+            Some(cache.clone()),
+        );
+        let old_labels = current.clone();
+        labels.set_row_data(500, "Changed".into());
+        for kind in [
+            super::ChartKind::Line,
+            super::ChartKind::Area,
+            super::ChartKind::Step,
+            super::ChartKind::Steam,
+            super::ChartKind::Bars,
+            super::ChartKind::HorizontalBars,
+            super::ChartKind::Scatter,
+        ] {
+            let options = super::SwagChartOptions {
+                kind,
+                width: 400.0,
+                ..options.clone()
+            };
+            current = super::chart_geometry_cached(
+                Default::default(),
+                data.clone(),
+                labels.clone().into(),
+                options.clone(),
+                Some(cache.clone()),
+            );
+            let full = super::chart_geometry(
+                Default::default(),
+                data.clone(),
+                labels.clone().into(),
+                options,
+            );
+            assert_eq!(
+                current.shapes.row_data(0).unwrap().line,
+                full.shapes.row_data(0).unwrap().line
+            );
+            assert_eq!(
+                current.shapes.row_data(0).unwrap().area,
+                full.shapes.row_data(0).unwrap().area
+            );
+            assert_eq!(current.samples.row_data(500).unwrap().label, "Changed");
+        }
+        assert_eq!(old_labels.samples.row_data(500).unwrap().label, "Point 500");
+        let weak = Rc::downgrade(&cache);
+        drop(cache);
+        drop(current);
+        drop(original);
+        drop(old_labels);
+        assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn super_performance_matches_all_chart_styles_and_keeps_snapshots_stable() {
+        use super::{
+            ChartKind, ChartSamples, PerformanceMode, SwagChartOptions, SwagChartSeries,
+            chart_geometry,
+        };
+        use std::rc::Rc;
+        let values = Rc::new(slint::VecModel::from(vec![2.0, -5.0, f32::NAN, 20.0, 8.0]));
+        let labels = Rc::new(slint::VecModel::from(vec![
+            "A".into(),
+            "B".into(),
+            "C".into(),
+            "D".into(),
+            "E".into(),
+        ]));
+        let series: slint::ModelRc<SwagChartSeries> = [
+            SwagChartSeries {
+                values: values.clone().into(),
+                ..Default::default()
+            },
+            SwagChartSeries {
+                values: [4.0, 9.0, -2.0].into(),
+                ..Default::default()
+            },
+        ]
+        .into();
+        for kind in [
+            ChartKind::Line,
+            ChartKind::Area,
+            ChartKind::Step,
+            ChartKind::Steam,
+            ChartKind::Bars,
+            ChartKind::HorizontalBars,
+            ChartKind::Scatter,
+            ChartKind::Donut,
+        ] {
+            let options = SwagChartOptions {
+                width: 400.0,
+                height: 200.0,
+                kind,
+                auto_range: true,
+                include_zero: true,
+                downsample: true,
+                smooth: true,
+                ..Default::default()
+            };
+            let normal = chart_geometry(
+                series.clone(),
+                Default::default(),
+                labels.clone().into(),
+                options.clone(),
+            );
+            let fast = chart_geometry(
+                series.clone(),
+                Default::default(),
+                labels.clone().into(),
+                SwagChartOptions {
+                    performance_mode: PerformanceMode::SuperPerformance,
+                    ..options
+                },
+            );
+            assert_eq!(normal.count, fast.count);
+            for (normal, fast) in normal.shapes.iter().zip(fast.shapes.iter()) {
+                assert_eq!(normal.line, fast.line);
+                assert_eq!(normal.area, fast.area);
+                assert_eq!(normal.tint, fast.tint);
+                assert_eq!(normal.points.row_count(), fast.points.row_count());
+                for index in 0..normal.points.row_count() {
+                    assert_eq!(normal.points.row_data(index), fast.points.row_data(index));
+                }
+                assert_eq!(
+                    fast.points.as_any().is::<ChartSamples>(),
+                    kind != ChartKind::Donut
+                );
+            }
+        }
+        let options = SwagChartOptions {
+            width: 400.0,
+            height: 200.0,
+            auto_range: true,
+            performance_mode: PerformanceMode::SuperPerformance,
+            ..Default::default()
+        };
+        let old = chart_geometry(
+            series.clone(),
+            Default::default(),
+            labels.clone().into(),
+            options.clone(),
+        );
+        values.set_row_data(0, 50.0);
+        labels.set_row_data(0, "Updated".into());
+        assert_eq!(old.samples.row_data(0).unwrap().value, 2.0);
+        assert_eq!(old.samples.row_data(0).unwrap().label, "A");
+        let updated = chart_geometry(series, Default::default(), labels.into(), options);
+        assert_eq!(updated.samples.row_data(0).unwrap().value, 50.0);
+        assert_eq!(updated.samples.row_data(0).unwrap().label, "Updated");
+        assert!(std::ptr::eq(
+            updated.samples.as_any(),
+            updated.shapes.row_data(0).unwrap().points.as_any()
+        ));
+    }
+
+    #[test]
+    fn super_performance_preserves_dense_paths_gaps_and_exact_lookup() {
+        use super::{ChartKind, ChartSamples, PerformanceMode, SwagChartOptions, chart_geometry};
+        let mut values: Vec<_> = (0..100_000)
+            .map(|index| (index as f32 * 0.01).sin())
+            .collect();
+        values[50_001] = 100.0;
+        values[50_002] = -100.0;
+        values[70_000] = f32::NAN;
+        let data = super::widget_model(values);
+        for kind in [ChartKind::Line, ChartKind::Area, ChartKind::Step] {
+            let options = SwagChartOptions {
+                width: 700.0,
+                height: 240.0,
+                auto_range: true,
+                kind,
+                smooth: true,
+                downsample: true,
+                ..Default::default()
+            };
+            let normal = chart_geometry(
+                Default::default(),
+                data.clone(),
+                Default::default(),
+                options.clone(),
+            );
+            let fast = chart_geometry(
+                Default::default(),
+                data.clone(),
+                Default::default(),
+                SwagChartOptions {
+                    performance_mode: PerformanceMode::SuperPerformance,
+                    ..options
+                },
+            );
+            let normal_shape = normal.shapes.row_data(0).unwrap();
+            let fast_shape = fast.shapes.row_data(0).unwrap();
+            assert_eq!(normal_shape.line, fast_shape.line);
+            assert_eq!(normal_shape.area, fast_shape.area);
+            assert_eq!(fast.samples.row_count(), 100_000);
+            assert_eq!(fast.samples.row_data(50_001).unwrap().value, 100.0);
+            assert_eq!(fast.samples.row_data(50_002).unwrap().value, -100.0);
+            assert!(!fast.samples.row_data(70_000).unwrap().valid);
+            let model = fast
+                .samples
+                .as_any()
+                .downcast_ref::<ChartSamples>()
+                .unwrap();
+            assert_eq!(model.values.len(), 100_000);
+            assert_eq!(model.labels.len(), 0);
+        }
+    }
 
     #[test]
     fn chart_sampling_preserves_extrema_endpoints_and_full_data() {

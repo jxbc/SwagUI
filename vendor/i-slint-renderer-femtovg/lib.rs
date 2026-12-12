@@ -126,6 +126,11 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
     canvas: RefCell<Option<CanvasRc<B::Renderer>>>,
     graphics_cache: itemrenderer::ItemGraphicsCache<B::Renderer>,
     layer_cache: itemrenderer::LayerCache<B::Renderer>,
+    layer_bounds_cache: itemrenderer::LayerBoundsCache,
+    path_cache: itemrenderer::PathCache,
+    path_builds: Cell<u64>,
+    cache_stats: Rc<Cell<CacheStatistics>>,
+    layer_budget: itemrenderer::LayerBudget,
     texture_cache: RefCell<images::TextureCache<B::Renderer>>,
     box_shadow_cache: itemrenderer::FemtovgBoxShadowCache<B::Renderer>,
     text_layout_cache: sharedparley::TextLayoutCache,
@@ -135,7 +140,32 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
     graphics_backend: B,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CacheStatistics {
+    pub reserved_layer_bytes: usize,
+    pub layer_evictions: u64,
+    pub geometry_builds: u64,
+}
+
+thread_local! {
+    static WINDOW_CACHE_STATS: RefCell<std::collections::HashMap<usize, Weak<Cell<CacheStatistics>>>> = Default::default();
+}
+
+pub fn cache_statistics(window: &i_slint_core::api::Window) -> Option<CacheStatistics> {
+    let key = i_slint_core::window::WindowInner::from_pub(window) as *const _ as usize;
+    WINDOW_CACHE_STATS.with(|entries| {
+        entries.borrow().get(&key).and_then(Weak::upgrade).map(|stats| stats.get())
+    })
+}
+
 impl<B: GraphicsBackend> FemtoVGRenderer<B> {
+    pub fn cache_statistics(&self) -> CacheStatistics {
+        CacheStatistics {
+            reserved_layer_bytes: self.layer_budget.used_bytes(),
+            layer_evictions: self.layer_budget.evictions.get(),
+            geometry_builds: self.path_builds.get(),
+        }
+    }
     #[cfg(feature = "wgpu-30")]
     pub(crate) fn new_internal(graphics_backend: B) -> Self {
         Self {
@@ -144,6 +174,11 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
             canvas: RefCell::new(None),
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
+            layer_bounds_cache: Default::default(),
+            path_cache: Default::default(),
+            path_builds: Default::default(),
+            cache_stats: Default::default(),
+            layer_budget: Default::default(),
             texture_cache: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
@@ -262,12 +297,18 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
 
                 self.graphics_cache.clear_cache_if_scale_factor_changed(window);
                 self.layer_cache.clear_cache_if_scale_factor_changed(window);
+                self.layer_bounds_cache.clear_cache_if_scale_factor_changed(window);
+                self.path_cache.clear_cache_if_scale_factor_changed(window);
                 self.box_shadow_cache.clear_cache_if_scale_factor_changed(window);
 
                 let mut item_renderer = self::itemrenderer::GLItemRenderer::new(
                     &canvas,
                     &self.graphics_cache,
                     &self.layer_cache,
+                    &self.layer_bounds_cache,
+                    &self.path_cache,
+                    &self.path_builds,
+                    &self.layer_budget,
                     &self.texture_cache,
                     &self.box_shadow_cache,
                     &self.text_layout_cache,
@@ -320,6 +361,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                 // avoid GPU memory leaks.
                 self.texture_cache.borrow_mut().drain();
                 drop(item_renderer);
+                self.cache_stats.set(self.cache_statistics());
                 Ok(())
             })
             .unwrap_or(Ok(()))?;
@@ -376,6 +418,8 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
         _items: &mut dyn Iterator<Item = Pin<i_slint_core::items::ItemRef<'_>>>,
     ) -> Result<(), i_slint_core::platform::PlatformError> {
         self.text_layout_cache.component_destroyed(component);
+        self.layer_bounds_cache.component_destroyed(component);
+        self.path_cache.component_destroyed(component);
         if !self.graphics_cache.is_empty() || !self.layer_cache.is_empty() {
             self.graphics_backend.with_graphics_api(|_| {
                 self.graphics_cache.component_destroyed(component);
@@ -386,12 +430,22 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
     }
 
     fn set_window_adapter(&self, window_adapter: &Rc<dyn WindowAdapter>) {
+        let key =
+            i_slint_core::window::WindowInner::from_pub(window_adapter.window()) as *const _ as usize;
+        WINDOW_CACHE_STATS.with(|entries| {
+            let mut entries = entries.borrow_mut();
+            entries.retain(|_, entry| entry.strong_count() > 0);
+            entries.insert(key, Rc::downgrade(&self.cache_stats));
+        });
         *self.maybe_window_adapter.borrow_mut() = Some(Rc::downgrade(window_adapter));
         self.text_layout_cache.clear_all();
         self.graphics_backend
             .with_graphics_api(|_| {
                 self.graphics_cache.clear_all();
                 self.layer_cache.clear_all();
+                self.layer_bounds_cache.clear_all();
+                self.path_cache.clear_all();
+                self.layer_budget.clear();
                 self.texture_cache.borrow_mut().clear();
                 self.box_shadow_cache.clear();
             })
@@ -479,6 +533,11 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
             canvas: RefCell::new(None),
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
+            layer_bounds_cache: Default::default(),
+            path_cache: Default::default(),
+            path_builds: Default::default(),
+            cache_stats: Default::default(),
+            layer_budget: Default::default(),
             texture_cache: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
@@ -504,6 +563,9 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
 
             self.graphics_cache.clear_all();
             self.layer_cache.clear_all();
+            self.layer_bounds_cache.clear_all();
+                self.path_cache.clear_all();
+                self.layer_budget.clear();
             self.texture_cache.borrow_mut().clear();
             self.box_shadow_cache.clear();
         })?;

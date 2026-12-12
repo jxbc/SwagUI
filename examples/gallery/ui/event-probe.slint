@@ -1,4 +1,4 @@
-import { SwagChart, SwagChartSeries, ChartKind, SwagCheckBox, jelly-switcher, liquid-switcher, jelly-tabs, SwagConfig, SwagLazy, SwagRow, SwagSpinner, MynaIcons, SwagTheme, SwagButton, SwagInput, Animate, SwagEvents, SwagPointer, SwagSelection } from "@swagui";
+import { PerformanceMode, SwagTabs, SwagSelect, SwagMultiSelect, SwagMaskedInput, SwagKeyCodeInput, SwagNumberInput, SwagSlider, SwagDatePicker, SwagTimePicker, SwagChart, SwagChartSeries, ChartKind, SwagCheckBox, jelly-switcher, liquid-switcher, jelly-tabs, SwagConfig, SwagLazy, SwagRow, SwagSpinner, MynaIcons, SwagTheme, SwagButton, SwagInput, Animate, SwagEvents, SwagPointer, SwagSelection } from "@swagui";
 import { ScrollView, ListView } from "std-widgets.slint";
 
 export component JellyProbe inherits Window {
@@ -48,6 +48,41 @@ export component JellyProbe inherits Window {
         SwagCheckBox { text: "Blur"; checked <=> root.blur-enabled; api-help: false; }
         SwagCheckBox { text: "Motion"; checked <=> root.effects-animated; api-help: false; }
         SwagCheckBox { text: "Light theme"; checked <=> SwagTheme.light; api-help: false; }
+    }
+}
+
+export component StateProbe inherits Window {
+    width: 640px; height: 480px;
+    in-out property <bool> mounted: true;
+    in-out property <int> extra-fields: 0;
+    in-out property <string> draft-key: "draft";
+    in-out property <int> creations;
+    in-out property <string> displayed-text;
+    in-out property <string> displayed-mask;
+    in-out property <string> displayed-code;
+    in-out property <int> displayed-select;
+    in-out property <int> displayed-multi;
+    in-out property <int> displayed-tab;
+    in-out property <bool> displayed-toggle;
+    in-out property <float> displayed-slider;
+    in-out property <float> displayed-number;
+    in-out property <int> displayed-year;
+    in-out property <int> displayed-minute;
+    in-out property <int> edits;
+    if root.mounted: Rectangle {
+        init => { root.creations += 1; }
+        for index in root.extra-fields: SwagInput { x: 20px; y: 600px + index * 50px; width: 240px; state-key: "extra." + index; text: "abcdefghij"; api-help: false; }
+        SwagInput { x: 20px; y: 20px; width: 240px; state-key: root.draft-key; text: "Initial"; api-help: false; init => { root.displayed-text = self.text; } changed text => { root.displayed-text = self.text; } edited => { root.edits += 1; } }
+        jelly-switcher { x: 300px; y: 20px; state-key: "toggle"; api-help: false; changed checked => { root.displayed-toggle = self.checked; } }
+        SwagTabs { x: 20px; y: 90px; width: 560px; state-key: "tabs"; tabs: ["One", "Two", "Three"]; api-help: false; changed current-index => { root.displayed-tab = self.current-index; } }
+        SwagSelect { x: 20px; y: 160px; width: 240px; state-key: "select"; options: ["Rust", "Slint"]; api-help: false; changed current-index => { root.displayed-select = self.current-index; } }
+        SwagMultiSelect { x: 300px; y: 160px; width: 240px; state-key: "multi"; options: ["Rust", "Slint"]; api-help: false; changed selected-indices => { root.displayed-multi = self.selected-indices.length; } }
+        SwagMaskedInput { x: 20px; y: 230px; width: 240px; state-key: "mask"; api-help: false; changed value => { root.displayed-mask = self.value; } }
+        SwagKeyCodeInput { x: 300px; y: 230px; width: 240px; state-key: "code"; api-help: false; changed value => { root.displayed-code = self.value; } }
+        SwagNumberInput { x: 20px; y: 310px; width: 240px; state-key: "number"; api-help: false; changed value => { root.displayed-number = self.value; } }
+        SwagSlider { x: 300px; y: 310px; width: 240px; state-key: "slider"; api-help: false; changed value => { root.displayed-slider = self.value; } }
+        SwagDatePicker { x: 20px; y: 380px; width: 240px; state-key: "date"; api-help: false; changed value => { root.displayed-year = self.value.year; } }
+        SwagTimePicker { x: 300px; y: 380px; width: 240px; state-key: "time"; api-help: false; changed value => { root.displayed-minute = self.value.minute; } }
     }
 }
 
@@ -135,6 +170,61 @@ export component RenderingProbe inherits Window {
             init => { root.message-views += 1; }
             Text { text: message; color: SwagTheme.foreground; }
         }
+    }
+}
+
+export component GranularProbe inherits Window {
+    width: 640px; height: 360px;
+    in-out property <length> scroll-y <=> scroll.content-y;
+    scroll := ScrollView {
+        width: root.width; height: root.height;
+        content-width: self.visible-width; content-height: 1600px;
+        horizontal-scrollbar-policy: always-off;
+        section := SwagLazy {
+            width: scroll.visible-width; estimated-height: 1600px;
+            if section.active: VerticalLayout {
+                spacing: 0px;
+                for index in 20: row := SwagLazy {
+                    enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                    estimated-height: 80px;
+                    if row.active: Rectangle {
+                        height: 80px;
+                        accessible-role: groupbox; accessible-id: "granular-view";
+                        SwagInput { width: parent.width; state-key: "granular." + index; text: "Row " + index; api-help: false; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PreparationProbe inherits Window {
+    width: 640px; height: 360px;
+    in-out property <length> offset;
+    in-out property <int> prepared;
+    in-out property <int> visible-created;
+    for index in 12: section := SwagLazy {
+        y: root.offset + 800px + index * 40px; width: 300px;
+        estimated-height: 40px; preload: 3000px; retain-margin: 0px; adaptive-preload: true;
+        if section.active: Rectangle { height: 40px; init => { root.prepared += 1; } }
+    }
+    visible-section := SwagLazy {
+        y: 20px; width: 300px; estimated-height: 20px; adaptive-preload: true;
+        if visible-section.active: Rectangle { height: 20px; init => { root.visible-created += 1; } }
+    }
+}
+
+export component CacheBudgetProbe inherits Window {
+    width: 800px; height: 600px;
+    background: #101218;
+    in-out property <bool> cached: false;
+    for index in 12: Rectangle {
+        x: index * 4px; y: index * 4px;
+        width: 740px; height: 530px;
+        cache-rendering-hint: root.cached;
+        background: #80a0ff18;
+        border-radius: 16px;
+        for stripe in 8: Rectangle { x: stripe * 70px + 20px; y: 20px; width: 24px; height: 40px; border-radius: 6px; background: #b0d0ff30; }
     }
 }
 
@@ -254,12 +344,13 @@ export component ChartProbe inherits Window {
     in-out property <[SwagChartSeries]> series;
     in-out property <ChartKind> kind: ChartKind.area;
     in-out property <bool> light: false;
+    in-out property <length> chart-y: 30px;
     in-out property <int> clicks;
     out property <int> hover-index: chart.hovered-index;
     in-out property <float> selected-value;
     changed light => { SwagTheme.light = root.light; }
     chart := SwagChart {
-        x: 20px; y: 30px; width: 600px; height: 290px;
+        x: 20px; y: root.chart-y; width: 600px; height: 290px;
         data: root.values; series: root.series; kind: root.kind; tint: #8f80ff;
         labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"];
         api-help: false;
@@ -271,6 +362,9 @@ export component ContourBlurProbe inherits Window {
     width: 360px; height: 260px;
     background: #20242a;
     in-out property <bool> blurred: true;
+    in-out property <bool> cache-rendering: false;
+    Rectangle {
+        cache-rendering-hint: root.cache-rendering;
     Rectangle {
         x: 20px; y: 20px; width: 320px; height: 220px;
         for index in 32: Rectangle { x: index * 10px; width: 2px; height: parent.height; background: #ffffff99; }
@@ -286,5 +380,6 @@ export component ContourBlurProbe inherits Window {
         clip: true;
         commands: "M0,0L280,0L0,180Z";
         fill: transparent; stroke: white; stroke-width: 2px;
+    }
     }
 }

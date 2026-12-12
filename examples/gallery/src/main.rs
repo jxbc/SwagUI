@@ -435,16 +435,92 @@ mod tests {
             }
             pixels
         };
-        render();
-        let position = slint::LogicalPosition::new(71.0, 100.0);
-        window
-            .window()
-            .dispatch_event(WindowEvent::PointerMoved { position });
-        render();
-        assert_eq!(window.get_hover_index(), 0);
-        for value in [18.0, 33.0] {
-            values.set_row_data(0, value);
+        let config = window.global::<swag_ui::SwagConfig>();
+        assert_eq!(config.get_render_margin(), 200.0);
+        assert_eq!(config.get_render_retain_margin(), 100.0);
+        config.set_performance_mode(swag_ui::PerformanceMode::SuperPerformance);
+        assert_eq!(config.get_render_margin(), 200.0);
+        assert_eq!(config.get_render_retain_margin(), 100.0);
+        let mut baseline_frames = Vec::new();
+        for mode in [
+            swag_ui::PerformanceMode::Balanced,
+            swag_ui::PerformanceMode::SuperPerformance,
+        ] {
+            config.set_performance_mode(mode);
+            values.set_vec(vec![18.0, 25.0, 22.0, 40.0, 34.0, 46.0, 42.0, 60.0]);
+            window.set_kind(swag_ui::ChartKind::Area);
+            window.set_clicks(0);
             render();
+            let position = slint::LogicalPosition::new(71.0, 100.0);
+            window
+                .window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            render();
+            assert_eq!(window.get_hover_index(), 0);
+            for value in [18.0, 33.0] {
+                values.set_row_data(0, value);
+                render();
+                window.window().dispatch_event(WindowEvent::PointerPressed {
+                    position,
+                    button: PointerEventButton::Left,
+                });
+                window
+                    .window()
+                    .dispatch_event(WindowEvent::PointerReleased {
+                        position,
+                        button: PointerEventButton::Left,
+                    });
+                render();
+                assert_eq!(window.get_selected_value(), value);
+            }
+            assert_eq!(window.get_clicks(), 2);
+            window.window().dispatch_event(WindowEvent::PointerExited);
+            render();
+            assert_eq!(window.get_hover_index(), -1);
+            let mut frame_index = 0;
+            for kind in [
+                swag_ui::ChartKind::Line,
+                swag_ui::ChartKind::Area,
+                swag_ui::ChartKind::Step,
+                swag_ui::ChartKind::Steam,
+                swag_ui::ChartKind::Bars,
+                swag_ui::ChartKind::HorizontalBars,
+                swag_ui::ChartKind::Scatter,
+                swag_ui::ChartKind::Donut,
+            ] {
+                window.set_kind(kind);
+                let image = render();
+                if mode == swag_ui::PerformanceMode::Balanced {
+                    baseline_frames.push(image.as_bytes().to_vec());
+                } else {
+                    assert_eq!(
+                        image.as_bytes(),
+                        baseline_frames[frame_index].as_slice(),
+                        "Visual difference in {kind:?}"
+                    );
+                }
+                frame_index += 1;
+                let colored = image
+                    .as_slice()
+                    .iter()
+                    .filter(|p| p.r.max(p.g).max(p.b) - p.r.min(p.g).min(p.b) > 20)
+                    .count();
+                assert!(colored > 100, "Missing chart data for {kind:?}");
+                assert!(!window.window().has_active_animations());
+            }
+            window.set_kind(swag_ui::ChartKind::Line);
+            values.set_vec(
+                (0..10_000)
+                    .map(|index| (index % 31) as f32)
+                    .collect::<Vec<_>>(),
+            );
+            render();
+            let position = slint::LogicalPosition::new(70.0 + 5001.0 / 9999.0 * 530.0, 100.0);
+            window
+                .window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            render();
+            assert_eq!(window.get_hover_index(), 5001);
             window.window().dispatch_event(WindowEvent::PointerPressed {
                 position,
                 button: PointerEventButton::Left,
@@ -456,60 +532,47 @@ mod tests {
                     button: PointerEventButton::Left,
                 });
             render();
-            assert_eq!(window.get_selected_value(), value);
+            assert_eq!(window.get_selected_value(), (5001 % 31) as f32);
+            values.set_vec(Vec::new());
+            render();
+            assert_eq!(window.get_hover_index(), -1);
+            values.push(42.0);
+            values.push(24.0);
+            render();
+            window
+                .window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            render();
+            assert!(window.get_hover_index() >= 0);
         }
-        assert_eq!(window.get_clicks(), 2);
-        window.window().dispatch_event(WindowEvent::PointerExited);
-        render();
-        assert_eq!(window.get_hover_index(), -1);
-        for kind in [
-            swag_ui::ChartKind::Line,
-            swag_ui::ChartKind::Area,
-            swag_ui::ChartKind::Step,
-            swag_ui::ChartKind::Steam,
-            swag_ui::ChartKind::Bars,
-            swag_ui::ChartKind::HorizontalBars,
-            swag_ui::ChartKind::Scatter,
-            swag_ui::ChartKind::Donut,
-        ] {
-            window.set_kind(kind);
-            let image = render();
-            let colored = image
-                .as_slice()
-                .iter()
-                .filter(|p| p.r.max(p.g).max(p.b) - p.r.min(p.g).min(p.b) > 20)
-                .count();
-            assert!(colored > 100, "Missing chart data for {kind:?}");
-            assert!(!window.window().has_active_animations());
-        }
-        window.set_kind(swag_ui::ChartKind::Line);
-        values.set_vec(
-            (0..10_000)
-                .map(|index| (index % 31) as f32)
-                .collect::<Vec<_>>(),
-        );
-        render();
-        let position = slint::LogicalPosition::new(70.0 + 5001.0 / 9999.0 * 530.0, 100.0);
+        config.set_render_margin(80.0);
+        config.set_performance_mode(swag_ui::PerformanceMode::Balanced);
+        assert_eq!(config.get_render_margin(), 80.0);
+        let geometry_updates = Rc::new(std::cell::Cell::new(0));
+        let latest = Rc::new(std::cell::Cell::new(0.0));
+        let updates = geometry_updates.clone();
+        let captured = latest.clone();
         window
-            .window()
-            .dispatch_event(WindowEvent::PointerMoved { position });
-        render();
-        assert_eq!(window.get_hover_index(), 5001);
-        window.window().dispatch_event(WindowEvent::PointerPressed {
-            position,
-            button: PointerEventButton::Left,
-        });
-        window
-            .window()
-            .dispatch_event(WindowEvent::PointerReleased {
-                position,
-                button: PointerEventButton::Left,
+            .global::<swag_ui::WidgetLogic>()
+            .on_chart(move |_, data, _, _| {
+                updates.set(updates.get() + 1);
+                captured.set(data.row_data(0).unwrap_or_default());
+                Default::default()
             });
+        values.set_vec(vec![1.0, 2.0]);
+        config.set_performance_mode(swag_ui::PerformanceMode::SuperPerformance);
         render();
-        assert_eq!(window.get_selected_value(), (5001 % 31) as f32);
-        values.set_vec(Vec::new());
+        assert!(geometry_updates.get() > 0);
+        window.set_chart_y(1000.0);
         render();
-        assert_eq!(window.get_hover_index(), -1);
+        let before = geometry_updates.get();
+        values.set_row_data(0, 42.0);
+        render();
+        assert_eq!(geometry_updates.get(), before);
+        window.set_chart_y(30.0);
+        render();
+        assert_eq!(geometry_updates.get(), before + 1);
+        assert_eq!(latest.get(), 42.0);
         window.hide().unwrap();
     }
 
@@ -760,6 +823,588 @@ mod tests {
         pointer(80.0, 100.0, true);
         pointer(80.0, 100.0, false);
         assert_eq!(window.get_clicks(), clicks);
+        window.hide().unwrap();
+    }
+
+    #[test]
+    fn super_preparation_is_bounded_and_nested_rows_are_unloaded() {
+        use slint::{
+            ComponentHandle,
+            platform::{
+                WindowAdapter,
+                software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            },
+        };
+        use std::{cell::Cell, rc::Rc, time::Duration};
+        struct Platform(Rc<MinimalSoftwareWindow>, Rc<Cell<Duration>>);
+        impl slint::platform::Platform for Platform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+            fn duration_since_start(&self) -> Duration {
+                self.1.get()
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let time = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(Platform(adapter.clone(), time.clone()))).unwrap();
+        adapter.set_size(slint::PhysicalSize::new(640, 360));
+        let render = |milliseconds| {
+            time.set(time.get() + Duration::from_millis(milliseconds));
+            slint::platform::update_timers_and_animations();
+            adapter.window().request_redraw();
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(640, 360);
+            adapter.draw_if_needed(|renderer| {
+                renderer.render(pixels.make_mut_slice(), 640);
+            });
+        };
+        let preparation = event_probe::PreparationProbe::new().unwrap();
+        preparation.show().unwrap();
+        for _ in 0..3 {
+            render(1);
+        }
+        assert_eq!(preparation.get_visible_created(), 1);
+        assert!((1..=2).contains(&preparation.get_prepared()));
+        let before = preparation.get_prepared();
+        preparation.set_offset(20000.0);
+        for _ in 0..12 {
+            render(20);
+        }
+        assert_eq!(preparation.get_prepared(), before);
+        preparation.hide().unwrap();
+        drop(preparation);
+        let window = event_probe::GranularProbe::new().unwrap();
+        window.show().unwrap();
+        let count = || {
+            use i_slint_core::{accessibility::AccessibleStringProperty, item_tree::ItemRc};
+            let inner = i_slint_core::window::WindowInner::from_pub(window.window());
+            let mut views = 0;
+            ItemRc::new_root(inner.try_component().unwrap()).visit_descendants::<()>(|item| {
+                if item
+                    .accessible_string_property(AccessibleStringProperty::Id)
+                    .as_deref()
+                    == Some("granular-view")
+                {
+                    views += 1;
+                }
+                std::ops::ControlFlow::Continue(())
+            });
+            views
+        };
+        for _ in 0..12 {
+            render(20);
+        }
+        assert_eq!(count(), 20);
+        window
+            .global::<swag_ui::SwagConfig>()
+            .set_performance_mode(swag_ui::PerformanceMode::SuperPerformance);
+        for _ in 0..20 {
+            render(20);
+        }
+        assert!((4..12).contains(&count()));
+        window.set_scroll_y(-800.0);
+        for _ in 0..20 {
+            render(20);
+        }
+        assert!((4..12).contains(&count()));
+        assert!(!window.window().has_active_animations());
+        window.hide().unwrap();
+    }
+
+    #[test]
+    fn background_sender_coalesces_workers_and_preserves_queue_limits() {
+        use slint::{
+            ComponentHandle,
+            platform::{
+                EventLoopProxy, WindowAdapter,
+                software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            },
+        };
+        use std::{
+            cell::Cell,
+            rc::Rc,
+            sync::{
+                Arc, Mutex,
+                atomic::{AtomicUsize, Ordering},
+            },
+            time::Duration,
+        };
+        type Work = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
+        struct Proxy(Work, Arc<AtomicUsize>);
+        impl EventLoopProxy for Proxy {
+            fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
+                Ok(())
+            }
+            fn invoke_from_event_loop(
+                &self,
+                event: Box<dyn FnOnce() + Send>,
+            ) -> Result<(), slint::EventLoopError> {
+                self.1.fetch_add(1, Ordering::Relaxed);
+                self.0.lock().unwrap().push(event);
+                Ok(())
+            }
+        }
+        struct Platform(
+            Rc<MinimalSoftwareWindow>,
+            Rc<Cell<Duration>>,
+            Work,
+            Arc<AtomicUsize>,
+        );
+        impl slint::platform::Platform for Platform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+            fn duration_since_start(&self) -> Duration {
+                self.1.get()
+            }
+            fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
+                Some(Box::new(Proxy(self.2.clone(), self.3.clone())))
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let time = Rc::new(Cell::new(Duration::ZERO));
+        let work: Work = Default::default();
+        let wakes = Arc::new(AtomicUsize::new(0));
+        slint::platform::set_platform(Box::new(Platform(
+            adapter.clone(),
+            time.clone(),
+            work.clone(),
+            wakes.clone(),
+        )))
+        .unwrap();
+        adapter.set_size(slint::PhysicalSize::new(640, 480));
+        let window = event_probe::StateProbe::new().unwrap();
+        window.set_mounted(false);
+        window.show().unwrap();
+        let render = || {
+            for event in std::mem::take(&mut *work.lock().unwrap()) {
+                event();
+            }
+            time.set(time.get() + Duration::from_millis(20));
+            slint::platform::update_timers_and_animations();
+            adapter.window().request_redraw();
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(640, 480);
+            adapter.draw_if_needed(|renderer| {
+                renderer.render(pixels.make_mut_slice(), 640);
+            });
+        };
+        let sender = swag_ui::state_sender(&window);
+        let worker = sender.clone();
+        std::thread::spawn(move || {
+            for index in 0..1000 {
+                worker
+                    .send(swag_ui::SwagStateUpdate {
+                        key: "draft".into(),
+                        value: format!("Update {index}"),
+                        ..Default::default()
+                    })
+                    .unwrap();
+            }
+        })
+        .join()
+        .unwrap();
+        assert_eq!(wakes.load(Ordering::Relaxed), 1);
+        for _ in 0..4 {
+            render();
+        }
+        assert_eq!(window.get_creations(), 1);
+        assert_eq!(
+            window
+                .global::<swag_ui::SwagState>()
+                .invoke_get("draft".into())
+                .value,
+            "Update 999"
+        );
+        window.set_mounted(true);
+        for _ in 0..4 {
+            render();
+        }
+        assert_eq!(window.get_displayed_text(), "Update 999");
+        assert!(matches!(
+            sender.send(swag_ui::SwagStateUpdate {
+                key: "large".into(),
+                value: "x".repeat(4 * 1024 * 1024),
+                ..Default::default()
+            }),
+            Err(swag_ui::SwagStateSendError::QueueFull)
+        ));
+        for index in 0..4096 {
+            sender
+                .send(swag_ui::SwagStateUpdate {
+                    key: format!("key.{index}"),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        assert!(matches!(
+            sender.send(swag_ui::SwagStateUpdate {
+                key: "extra".into(),
+                ..Default::default()
+            }),
+            Err(swag_ui::SwagStateSendError::QueueFull)
+        ));
+        sender
+            .send(swag_ui::SwagStateUpdate {
+                key: "key.0".into(),
+                value: "latest".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        for _ in 0..4 {
+            render();
+        }
+        assert_eq!(
+            window
+                .global::<swag_ui::SwagState>()
+                .invoke_get("key.0".into())
+                .value,
+            "latest"
+        );
+        sender
+            .send(swag_ui::SwagStateUpdate {
+                key: "closed".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        window.hide().unwrap();
+        drop(window);
+        render();
+        assert!(matches!(
+            sender.send(Default::default()),
+            Err(swag_ui::SwagStateSendError::EmptyKey)
+        ));
+        assert!(matches!(
+            sender.send(swag_ui::SwagStateUpdate {
+                key: "closed".into(),
+                ..Default::default()
+            }),
+            Err(swag_ui::SwagStateSendError::Closed)
+        ));
+    }
+
+    #[test]
+    fn state_survives_unloading_and_updates_without_recreating_views() {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{WindowAdapter, WindowEvent};
+        use slint::{ComponentHandle, Model};
+        use std::{cell::Cell, rc::Rc, time::Duration};
+        struct TestPlatform(Rc<MinimalSoftwareWindow>, Rc<Cell<Duration>>);
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+            fn duration_since_start(&self) -> Duration {
+                self.1.get()
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let time = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(TestPlatform(adapter.clone(), time.clone())))
+            .unwrap();
+        let window = event_probe::StateProbe::new().unwrap();
+        adapter.set_size(slint::PhysicalSize::new(640, 480));
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
+        window.show().unwrap();
+        let render = || {
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(640, 480);
+            for _ in 0..8 {
+                time.set(time.get() + Duration::from_millis(100));
+                slint::platform::update_timers_and_animations();
+                adapter.window().request_redraw();
+                adapter.draw_if_needed(|renderer| {
+                    renderer.render(pixels.make_mut_slice(), 640);
+                });
+            }
+        };
+        render();
+        let state = window.global::<swag_ui::SwagState>();
+        assert_eq!(window.get_displayed_text(), "Initial");
+        let position = slint::LogicalPosition::new(60.0, 40.0);
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: slint::platform::PointerEventButton::Left,
+            });
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: slint::platform::PointerEventButton::Left,
+            });
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "!".into() });
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "!".into() });
+        render();
+        assert!(window.get_displayed_text().contains('!'));
+        assert_eq!(
+            state.invoke_get("draft".into()).value,
+            window.get_displayed_text()
+        );
+        let user_edits = window.get_edits();
+        window.set_mounted(false);
+        render();
+        let creations = window.get_creations();
+        for index in 0..1000 {
+            state.invoke_set(
+                "draft".into(),
+                swag_ui::SwagFormValue {
+                    value: format!("Update {index}").into(),
+                    ..Default::default()
+                },
+            );
+        }
+        state.invoke_set(
+            "toggle".into(),
+            swag_ui::SwagFormValue {
+                checked: true,
+                ..Default::default()
+            },
+        );
+        state.invoke_set(
+            "tabs".into(),
+            swag_ui::SwagFormValue {
+                number: 2.0,
+                ..Default::default()
+            },
+        );
+        state.invoke_set(
+            "select".into(),
+            swag_ui::SwagFormValue {
+                values: [slint::SharedString::from("Slint")].into(),
+                ..Default::default()
+            },
+        );
+        state.invoke_set(
+            "multi".into(),
+            swag_ui::SwagFormValue {
+                values: [slint::SharedString::from("Rust"), "Slint".into()].into(),
+                ..Default::default()
+            },
+        );
+        state.invoke_set(
+            "mask".into(),
+            swag_ui::SwagFormValue {
+                value: "123456789".into(),
+                ..Default::default()
+            },
+        );
+        state.invoke_set(
+            "code".into(),
+            swag_ui::SwagFormValue {
+                values: [slint::SharedString::from("1"), "2".into(), "3".into()].into(),
+                ..Default::default()
+            },
+        );
+        state.invoke_set(
+            "number".into(),
+            swag_ui::SwagFormValue {
+                number: 42.0,
+                ..Default::default()
+            },
+        );
+        state.invoke_set(
+            "slider".into(),
+            swag_ui::SwagFormValue {
+                number: 75.0,
+                ..Default::default()
+            },
+        );
+        state.invoke_set(
+            "date".into(),
+            swag_ui::SwagFormValue {
+                values: [slint::SharedString::from("2027"), "2".into(), "18".into()].into(),
+                ..Default::default()
+            },
+        );
+        state.invoke_set(
+            "time".into(),
+            swag_ui::SwagFormValue {
+                number: 995.0,
+                ..Default::default()
+            },
+        );
+        render();
+        assert_eq!(window.get_creations(), creations);
+        window.set_mounted(true);
+        render();
+        assert_eq!(window.get_creations(), creations + 1);
+        assert_eq!(window.get_displayed_text(), "Update 999");
+        assert!(window.get_displayed_toggle());
+        assert_eq!(window.get_displayed_tab(), 2);
+        assert_eq!(window.get_displayed_select(), 1);
+        assert_eq!(window.get_displayed_multi(), 2);
+        assert_eq!(window.get_displayed_mask(), "123456789");
+        assert_eq!(window.get_displayed_code(), "123");
+        assert_eq!(window.get_displayed_number(), 42.0);
+        assert_eq!(window.get_displayed_slider(), 75.0);
+        assert_eq!(window.get_displayed_year(), 2027);
+        assert_eq!(window.get_displayed_minute(), 35);
+        assert_eq!(window.get_edits(), user_edits);
+        let list_tracker = Box::pin(i_slint_core::properties::PropertyTracker::<false>::default());
+        let mut selected = list_tracker
+            .as_ref()
+            .evaluate(|| state.invoke_get("multi".into()));
+        selected.values = [slint::SharedString::from("Rust"), "Slint".into()].into();
+        state.invoke_set("multi".into(), selected);
+        assert!(!list_tracker.is_dirty());
+        let external = Rc::new(slint::VecModel::from(vec![slint::SharedString::from(
+            "Rust",
+        )]));
+        state.invoke_set(
+            "snapshot".into(),
+            swag_ui::SwagFormValue {
+                values: external.clone().into(),
+                ..Default::default()
+            },
+        );
+        external.push("Slint".into());
+        assert_eq!(state.invoke_get("snapshot".into()).values.row_count(), 1);
+        let idle_tracker = Box::pin(i_slint_core::properties::PropertyTracker::<false>::default());
+        idle_tracker
+            .as_ref()
+            .evaluate(|| state.invoke_get("code".into()));
+        render();
+        assert!(!idle_tracker.is_dirty());
+        let tracker = Box::pin(i_slint_core::properties::PropertyTracker::<false>::default());
+        tracker
+            .as_ref()
+            .evaluate(|| state.invoke_get("draft".into()));
+        state.invoke_set("unrelated".into(), Default::default());
+        assert!(!tracker.is_dirty());
+        state.invoke_set(
+            "draft".into(),
+            swag_ui::SwagFormValue {
+                value: "Live".into(),
+                ..Default::default()
+            },
+        );
+        assert!(tracker.is_dirty());
+        render();
+        assert_eq!(window.get_displayed_text(), "Live");
+        state.invoke_update(
+            [
+                swag_ui::SwagFormValue {
+                    name: "draft".into(),
+                    value: "Batch".into(),
+                    ..Default::default()
+                },
+                swag_ui::SwagFormValue {
+                    name: "unrelated".into(),
+                    value: "Other".into(),
+                    ..Default::default()
+                },
+            ]
+            .into(),
+        );
+        render();
+        assert_eq!(window.get_displayed_text(), "Batch");
+        window.set_draft_key("other-draft".into());
+        render();
+        assert_eq!(window.get_displayed_text(), "Initial");
+        state.invoke_set(
+            "other-draft".into(),
+            swag_ui::SwagFormValue {
+                value: "Other draft".into(),
+                ..Default::default()
+            },
+        );
+        render();
+        assert_eq!(window.get_displayed_text(), "Other draft");
+        window.set_draft_key("draft".into());
+        render();
+        assert_eq!(window.get_displayed_text(), "Batch");
+        window.set_mounted(false);
+        render();
+        state.invoke_remove("unrelated".into());
+        assert!(!state.invoke_contains("unrelated".into()));
+        state.invoke_clear();
+        assert!(!state.invoke_contains("draft".into()));
+        window.set_mounted(true);
+        render();
+        assert_eq!(window.get_displayed_text(), "Initial");
+        window.hide().unwrap();
+    }
+
+    #[test]
+    fn super_performance_keeps_lazy_loading_when_the_lazy_flag_is_off() {
+        use slint::ComponentHandle;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{WindowAdapter, WindowEvent};
+        use std::{cell::Cell, rc::Rc, time::Duration};
+
+        struct TestPlatform {
+            adapter: Rc<MinimalSoftwareWindow>,
+            time: Rc<Cell<Duration>>,
+        }
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.adapter.clone())
+            }
+            fn duration_since_start(&self) -> Duration {
+                self.time.get()
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let time = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(TestPlatform {
+            adapter: adapter.clone(),
+            time: time.clone(),
+        }))
+        .unwrap();
+        let window = event_probe::RenderingProbe::new().unwrap();
+        let config = window.global::<swag_ui::SwagConfig>();
+        window.set_clip_height(60.0);
+        config.set_lazy_rendering(false);
+        adapter.set_size(slint::PhysicalSize::new(640, 480));
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
+        window.show().unwrap();
+        let render = || {
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(640, 480);
+            for _ in 0..8 {
+                time.set(time.get() + Duration::from_millis(20));
+                slint::platform::update_timers_and_animations();
+                adapter.window().request_redraw();
+                adapter.draw_if_needed(|renderer| {
+                    renderer.render(pixels.make_mut_slice(), 640);
+                });
+            }
+        };
+        render();
+        assert!(window.get_active());
+        assert!(window.get_measured_active());
+        config.set_performance_mode(swag_ui::PerformanceMode::SuperPerformance);
+        render();
+        assert!(!window.get_active());
+        assert!(!window.get_measured_active());
+        assert!(!config.get_lazy_rendering());
+        window.set_scroll_y(-80.0);
+        render();
+        assert!(window.get_active());
+        let creations = window.get_creations();
+        for offset in [-78.0, -82.0, 0.0, -80.0, 0.0] {
+            window.set_scroll_y(offset);
+            render();
+            assert!(window.get_active());
+        }
+        assert_eq!(window.get_creations(), creations);
+        window.set_scroll_y(-600.0);
+        render();
+        assert!(window.get_measured_active());
+        window.set_scroll_y(0.0);
+        render();
+        assert!(!window.get_measured_active());
+        config.set_performance_mode(swag_ui::PerformanceMode::Balanced);
+        render();
+        assert!(window.get_active());
+        assert!(window.get_measured_active());
         window.hide().unwrap();
     }
 

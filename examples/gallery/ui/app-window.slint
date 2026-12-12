@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { SwagChart, ChartKind, SwagRow, jelly-tabs, jelly-switcher, SwagConfig, SwagLazy, SwagText, SwagNavigationBar, SwagNavigationItem, SwagCollapse, SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
+import { SwagChart, ChartKind, PerformanceMode, SwagRow, jelly-tabs, jelly-switcher, SwagConfig, SwagLazy, SwagText, SwagNavigationBar, SwagNavigationItem, SwagCollapse, SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
 
 component Caption inherits Text {
     color: SwagTheme.secondary;
@@ -483,7 +483,17 @@ export component AppWindow inherits Window {
                     Text { text: "Myna UI"; color: SwagTheme.foreground; font-size: 34px; font-weight: 700; }
                     Caption { text: "Icons"; font-size: 14px; }
                 }
-                SwagCheckBox { text: "Lazy rendering"; checked <=> SwagConfig.lazy-rendering; }
+                VerticalLayout {
+                    spacing: 8px;
+                    SwagCheckBox { text: "Lazy rendering"; checked <=> SwagConfig.lazy-rendering; }
+                    SwagCheckBox {
+                        text: "Super performance";
+                        private property <bool> super-mode: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        checked: self.super-mode;
+                        changed super-mode => { self.checked = self.super-mode; }
+                        toggled(enabled) => { SwagConfig.performance-mode = enabled ? PerformanceMode.super-performance : PerformanceMode.balanced; }
+                    }
+                }
             }
 
             Rectangle { height: 1px; background: #222020; }
@@ -493,21 +503,26 @@ export component AppWindow inherits Window {
                 if buttons-section.active: VerticalLayout {
                     spacing: 18px;
 
-                    HorizontalLayout {
-                        alignment: space-between;
-                        SectionTitle { text: "Buttons"; }
-                        SwagButton { text: SwagTheme.light ? "Dark theme" : "Light theme"; tooltip: SwagTheme.light ? "Dark theme" : "Light theme"; icon: SwagTheme.light ? MynaIcons.moon : MynaIcons.sun; compact: true; kind: ghost; size: small; clicked => { SwagTheme.light = !SwagTheme.light; } }
-                        HorizontalLayout {
-                            spacing: 16px;
-                            Caption { text: root.last-action; vertical-alignment: center; }
-                            SwagButton {
-                                text: root.controls-enabled ? "Disable" : "Enable";
-                                kind: muted;
-                                height: 32px;
-                                min-width: 92px;
-                                preferred-width: 92px;
-                                clicked => { root.controls-enabled = !root.controls-enabled; }
+                    buttons-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if buttons-section-row-1.active: HorizontalLayout {
+                            alignment: space-between;
+                            SectionTitle { text: "Buttons"; }
+                            SwagButton { text: SwagTheme.light ? "Dark theme" : "Light theme"; tooltip: SwagTheme.light ? "Dark theme" : "Light theme"; icon: SwagTheme.light ? MynaIcons.moon : MynaIcons.sun; compact: true; kind: ghost; size: small; clicked => { SwagTheme.light = !SwagTheme.light; } }
+                            HorizontalLayout {
+                                spacing: 16px;
+                                Caption { text: root.last-action; vertical-alignment: center; }
+                                SwagButton {
+                                    text: root.controls-enabled ? "Disable" : "Enable";
+                                    kind: muted;
+                                    height: 32px;
+                                    min-width: 92px;
+                                    preferred-width: 92px;
+                                    clicked => { root.controls-enabled = !root.controls-enabled; }
+                                }
                             }
+
                         }
                     }
 
@@ -615,18 +630,23 @@ export component AppWindow inherits Window {
                     spacing: 16px;
                     SectionTitle { text: variant.title; }
 
-                    for row in root.button-examples: HorizontalLayout {
-                        alignment: start;
-                        spacing: 12px;
-                        for item in row: SwagButton {
-                            text: item.text;
-                            icon: item.icon;
-                            kind: item.kind;
-                            size: variant.small ? ButtonSize.small : ButtonSize.regular;
-                            flexible: variant.flexible;
-                            border-radius: variant.flexible ? self.height / 2 : variant.small ? (item.kind == ButtonKind.ghost ? 10px : self.height / 2) : 12px;
-                            enabled: root.controls-enabled;
-                            clicked => { root.last-action = item.text; }
+                    for row in root.button-examples: variant-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if variant-section-row-1.active: HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            for item in row: SwagButton {
+                                text: item.text;
+                                icon: item.icon;
+                                kind: item.kind;
+                                size: variant.small ? ButtonSize.small : ButtonSize.regular;
+                                flexible: variant.flexible;
+                                border-radius: variant.flexible ? self.height / 2 : variant.small ? (item.kind == ButtonKind.ghost ? 10px : self.height / 2) : 12px;
+                                enabled: root.controls-enabled;
+                                clicked => { root.last-action = item.text; }
+                            }
+
                         }
                     }
                 }
@@ -641,16 +661,21 @@ export component AppWindow inherits Window {
                         SwagButton { text: "Save"; icon: MynaIcons.check; kind: jelly; enabled: root.controls-enabled; clicked => { root.last-action = "Save"; } }
                         SwagButton { text: "Blur"; kind: jelly; jelly-blur: 8px; enabled: root.controls-enabled; clicked => { root.last-action = "Blur"; } }
                         SwagButton { text: "Disabled"; kind: jelly; enabled: false; }
-                        SwagCheckBox { text: "Remember me"; jelly: true; checked: true; enabled: root.controls-enabled; }
-                        jelly-switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                        SwagCheckBox { state-key: "gallery.SwagCheckBox.1"; text: "Remember me"; jelly: true; checked: true; enabled: root.controls-enabled; }
+                        jelly-switcher { state-key: "gallery.jelly-switcher.1"; text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
                     }
-                    HorizontalLayout {
-                        spacing: 20px;
-                        SwagInput { label: "Project name"; text: "SwagUI"; jelly: true; enabled: root.controls-enabled; }
-                        SwagInput { label: "Search"; placeholder: "Search anything"; icon: MynaIcons.search; jelly: true; enabled: root.controls-enabled; }
-                        SwagInput { label: "Email"; text: "hello@"; error: "Enter a valid email"; jelly: true; enabled: root.controls-enabled; }
+                    jelly-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 92px;
+                        if jelly-section-row-1.active: HorizontalLayout {
+                            spacing: 20px;
+                            SwagInput { state-key: "gallery.SwagInput.1"; label: "Project name"; text: "SwagUI"; jelly: true; enabled: root.controls-enabled; }
+                            SwagInput { state-key: "gallery.SwagInput.2"; label: "Search"; placeholder: "Search anything"; icon: MynaIcons.search; jelly: true; enabled: root.controls-enabled; }
+                            SwagInput { state-key: "gallery.SwagInput.3"; label: "Email"; text: "hello@"; error: "Enter a valid email"; jelly: true; enabled: root.controls-enabled; }
+
+                        }
                     }
-                    jelly-tabs { tabs: ["Overview", "Activity", "Settings"]; current-index: 1; enabled: root.controls-enabled; }
+                    jelly-tabs { state-key: "gallery.jelly-tabs.1"; tabs: ["Overview", "Activity", "Settings"]; current-index: 1; enabled: root.controls-enabled; }
                 }
             }
 
@@ -662,7 +687,7 @@ export component AppWindow inherits Window {
                     VerticalLayout {
                         spacing: 16px;
                         SectionTitle { text: "Tabs"; }
-                        SwagTabs {
+                        SwagTabs { state-key: "gallery.SwagTabs.1";
                             animated: false;
                             enabled: root.controls-enabled;
                         }
@@ -671,7 +696,7 @@ export component AppWindow inherits Window {
                     VerticalLayout {
                         spacing: 16px;
                         SectionTitle { text: "Motion"; }
-                        SwagTabs {
+                        SwagTabs { state-key: "gallery.SwagTabs.2";
                             current-index: 1;
                             enabled: root.controls-enabled;
                         }
@@ -684,7 +709,7 @@ export component AppWindow inherits Window {
                 if liquid-tabs-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Liquid tabs"; }
-                    liquid-tabs {
+                    liquid-tabs { state-key: "gallery.liquid-tabs.1";
                         tabs: ["Overview", "Activity", "Settings"];
                         current-index: 1;
                         enabled: root.controls-enabled;
@@ -697,28 +722,33 @@ export component AppWindow inherits Window {
                 if navigation-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Navigation bar"; }
-                    HorizontalLayout {
-                        spacing: 28px;
-                        Rectangle {
-                            height: 148px;
-                            Caption { x: 12px; y: 8px; text: root.navigation-items[labeled-navigation.current-index].text; font-size: 16px; }
-                            labeled-navigation := SwagNavigationBar {
-                                x: (parent.width - self.width) / 2;
-                                y: parent.height - self.height - 12px;
-                                items: root.navigation-items;
-                                enabled: root.controls-enabled;
+                    navigation-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if navigation-section-row-1.active: HorizontalLayout {
+                            spacing: 28px;
+                            Rectangle {
+                                height: 148px;
+                                Caption { x: 12px; y: 8px; text: root.navigation-items[labeled-navigation.current-index].text; font-size: 16px; }
+                                labeled-navigation := SwagNavigationBar {
+                                    x: (parent.width - self.width) / 2;
+                                    y: parent.height - self.height - 12px;
+                                    items: root.navigation-items;
+                                    enabled: root.controls-enabled;
+                                }
                             }
-                        }
-                        Rectangle {
-                            height: 148px;
-                            Caption { x: 12px; y: 8px; text: "Icons only"; font-size: 16px; }
-                            SwagNavigationBar {
-                                x: (parent.width - self.width) / 2;
-                                y: parent.height - self.height - 12px;
-                                show-labels: false;
-                                items: root.navigation-items;
-                                enabled: root.controls-enabled;
+                            Rectangle {
+                                height: 148px;
+                                Caption { x: 12px; y: 8px; text: "Icons only"; font-size: 16px; }
+                                SwagNavigationBar {
+                                    x: (parent.width - self.width) / 2;
+                                    y: parent.height - self.height - 12px;
+                                    show-labels: false;
+                                    items: root.navigation-items;
+                                    enabled: root.controls-enabled;
+                                }
                             }
+
                         }
                     }
                 }
@@ -730,128 +760,153 @@ export component AppWindow inherits Window {
                     spacing: 16px;
                     SectionTitle { text: "Inputs"; }
 
-                    HorizontalLayout {
-                        spacing: 20px;
-                        alignment: start;
+                    inputs-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 92px;
+                        if inputs-section-row-1.active: HorizontalLayout {
+                            spacing: 20px;
+                            alignment: start;
 
-                        SwagInput {
-                            width: root.column-width;
-                            label: "Search";
-                            placeholder: "Search anything";
-                            icon: MynaIcons.search;
-                            enabled: root.controls-enabled;
-                        }
-                        SwagInput {
-                            width: root.column-width;
-                            label: "Project name";
-                            text: "SwagUI";
-                            enabled: root.controls-enabled;
-                        }
-                        SwagInput {
-                            width: root.column-width;
-                            label: "Email";
-                            text: "hello@";
-                            error: "Enter a valid email";
-                            enabled: root.controls-enabled;
-                        }
-                    }
-
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 20px;
-
-                        dynamic-search := SwagInput {
-                            width: root.column-width;
-                            label: "Dynamic search";
-                            placeholder: "Search components";
-                            icon: MynaIcons.search;
-                            enabled: root.controls-enabled;
-                            suggestions: root.search-suggestions;
-                            private property <{ open: bool, index: int, x: length, y: length, width: length }> popup-state: { open: self.show-suggestions, index: self.suggestion-index, x: self.suggestions-x, y: self.suggestions-y, width: self.suggestions-width };
-                            private property <int> pending-selection: root.search-selection;
-                            changed popup-state => { root.search-popup-state = self.popup-state; }
-                            changed pending-selection => {
-                                if self.pending-selection >= 0 {
-                                    self.select-suggestion(self.pending-selection);
-                                    root.search-selection = -1;
-                                }
+                            SwagInput { state-key: "gallery.SwagInput.4";
+                                width: root.column-width;
+                                label: "Search";
+                                placeholder: "Search anything";
+                                icon: MynaIcons.search;
+                                enabled: root.controls-enabled;
                             }
-                            edited(query) => { root.search-edited(query); }
-                        }
+                            SwagInput { state-key: "gallery.SwagInput.5";
+                                width: root.column-width;
+                                label: "Project name";
+                                text: "SwagUI";
+                                enabled: root.controls-enabled;
+                            }
+                            SwagInput { state-key: "gallery.SwagInput.6";
+                                width: root.column-width;
+                                label: "Email";
+                                text: "hello@";
+                                error: "Enter a valid email";
+                                enabled: root.controls-enabled;
+                            }
 
-                        SwagTextArea {
-                            width: root.column-width * 2 + 20px;
-                            label: "Textarea";
-                            placeholder: "Write a message";
-                            enabled: root.controls-enabled;
                         }
                     }
 
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 20px;
+                    inputs-section-row-2 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 170px;
+                        if inputs-section-row-2.active: HorizontalLayout {
+                            alignment: start;
+                            spacing: 20px;
 
-                        SwagKeyCodeInput {
-                            width: root.column-width;
-                            label: "Key code";
-                            count: 3;
-                            mode: number;
-                            enabled: root.controls-enabled;
-                        }
+                            dynamic-search := SwagInput { state-key: "gallery.SwagInput.7";
+                                width: root.column-width;
+                                label: "Dynamic search";
+                                placeholder: "Search components";
+                                icon: MynaIcons.search;
+                                enabled: root.controls-enabled;
+                                suggestions: root.search-suggestions;
+                                private property <{ open: bool, index: int, x: length, y: length, width: length }> popup-state: { open: self.show-suggestions, index: self.suggestion-index, x: self.suggestions-x, y: self.suggestions-y, width: self.suggestions-width };
+                                private property <int> pending-selection: root.search-selection;
+                                changed popup-state => { root.search-popup-state = self.popup-state; }
+                                changed pending-selection => {
+                                    if self.pending-selection >= 0 {
+                                        self.select-suggestion(self.pending-selection);
+                                        root.search-selection = -1;
+                                    }
+                                }
+                                edited(query) => { root.search-edited(query); }
+                            }
 
-                        SwagMaskedInput {
-                            width: root.column-width;
-                            label: "Phone number";
-                            mask: "XXX-XXX-XXX";
-                            enabled: root.controls-enabled;
-                        }
-                        SwagInput {
-                            width: root.column-width;
-                            label: "Password";
-                            placeholder: "Enter password";
-                            type: password;
-                            enabled: root.controls-enabled;
+                            SwagTextArea { state-key: "gallery.SwagTextArea.1";
+                                width: root.column-width * 2 + 20px;
+                                label: "Textarea";
+                                placeholder: "Write a message";
+                                enabled: root.controls-enabled;
+                            }
+
                         }
                     }
 
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 20px;
+                    inputs-section-row-3 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 92px;
+                        if inputs-section-row-3.active: HorizontalLayout {
+                            alignment: start;
+                            spacing: 20px;
 
-                        SwagSelect {
-                            width: root.column-width;
-                            label: "Select";
-                            placeholder: "Choose a role";
-                            options: ["Designer", "Developer", "Product manager", "Researcher", "Writer", "Marketing", "Other"];
-                            enabled: root.controls-enabled;
-                        }
-                        SwagMultiSelect {
-                            width: root.column-width;
-                            label: "Multi-select";
-                            placeholder: "Choose technologies";
-                            options: ["Rust", "Slint", "TypeScript", "JavaScript", "Python", "C++", "Go", "Swift"];
-                            selected-indices: [0, 1];
-                            enabled: root.controls-enabled;
-                        }
-                        SwagInput {
-                            width: root.column-width;
-                            label: "Password with toggle";
-                            placeholder: "Enter password";
-                            type: password;
-                            with-eye-hide: true;
-                            enabled: root.controls-enabled;
+                            SwagKeyCodeInput { state-key: "gallery.SwagKeyCodeInput.1";
+                                width: root.column-width;
+                                label: "Key code";
+                                count: 3;
+                                mode: number;
+                                enabled: root.controls-enabled;
+                            }
+
+                            SwagMaskedInput { state-key: "gallery.SwagMaskedInput.1";
+                                width: root.column-width;
+                                label: "Phone number";
+                                mask: "XXX-XXX-XXX";
+                                enabled: root.controls-enabled;
+                            }
+                            SwagInput { state-key: "gallery.SwagInput.8";
+                                width: root.column-width;
+                                label: "Password";
+                                placeholder: "Enter password";
+                                type: password;
+                                enabled: root.controls-enabled;
+                            }
+
                         }
                     }
-                    HorizontalLayout {
-                        alignment: start;
-                        SwagMultiSelect {
-                            width: root.column-width;
-                            label: "Multi-select with badges";
-                            placeholder: "Choose technologies";
-                            options: ["Rust", "Slint", "TypeScript", "JavaScript", "Python", "C++", "Go", "Swift"];
-                            selected-indices: [0, 1];
-                            show-badges: true;
-                            enabled: root.controls-enabled;
+
+                    inputs-section-row-4 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 92px;
+                        if inputs-section-row-4.active: HorizontalLayout {
+                            alignment: start;
+                            spacing: 20px;
+
+                            SwagSelect { state-key: "gallery.SwagSelect.1";
+                                width: root.column-width;
+                                label: "Select";
+                                placeholder: "Choose a role";
+                                options: ["Designer", "Developer", "Product manager", "Researcher", "Writer", "Marketing", "Other"];
+                                enabled: root.controls-enabled;
+                            }
+                            SwagMultiSelect { state-key: "gallery.SwagMultiSelect.1";
+                                width: root.column-width;
+                                label: "Multi-select";
+                                placeholder: "Choose technologies";
+                                options: ["Rust", "Slint", "TypeScript", "JavaScript", "Python", "C++", "Go", "Swift"];
+                                selected-indices: [0, 1];
+                                enabled: root.controls-enabled;
+                            }
+                            SwagInput { state-key: "gallery.SwagInput.9";
+                                width: root.column-width;
+                                label: "Password with toggle";
+                                placeholder: "Enter password";
+                                type: password;
+                                with-eye-hide: true;
+                                enabled: root.controls-enabled;
+                            }
+
+                        }
+                    }
+                    inputs-section-row-5 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 92px;
+                        if inputs-section-row-5.active: HorizontalLayout {
+                            alignment: start;
+                            SwagMultiSelect { state-key: "gallery.SwagMultiSelect.2";
+                                width: root.column-width;
+                                label: "Multi-select with badges";
+                                placeholder: "Choose technologies";
+                                options: ["Rust", "Slint", "TypeScript", "JavaScript", "Python", "C++", "Go", "Swift"];
+                                selected-indices: [0, 1];
+                                show-badges: true;
+                                enabled: root.controls-enabled;
+                            }
+
                         }
                     }
                 }
@@ -862,17 +917,27 @@ export component AppWindow inherits Window {
                 if rounded-inputs-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Rounded inputs"; }
-                    HorizontalLayout {
-                        spacing: 20px;
-                        SwagInput { rounded: true; label: "Search"; placeholder: "Search anything"; icon: MynaIcons.search; enabled: root.controls-enabled; }
-                        SwagInput { rounded: true; label: "Project name"; text: "SwagUI"; enabled: root.controls-enabled; }
-                        SwagInput { rounded: true; label: "Password"; placeholder: "Enter password"; type: password; with-eye-hide: true; enabled: root.controls-enabled; }
+                    rounded-inputs-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 92px;
+                        if rounded-inputs-section-row-1.active: HorizontalLayout {
+                            spacing: 20px;
+                            SwagInput { state-key: "gallery.SwagInput.10"; rounded: true; label: "Search"; placeholder: "Search anything"; icon: MynaIcons.search; enabled: root.controls-enabled; }
+                            SwagInput { state-key: "gallery.SwagInput.11"; rounded: true; label: "Project name"; text: "SwagUI"; enabled: root.controls-enabled; }
+                            SwagInput { state-key: "gallery.SwagInput.12"; rounded: true; label: "Password"; placeholder: "Enter password"; type: password; with-eye-hide: true; enabled: root.controls-enabled; }
+
+                        }
                     }
-                    HorizontalLayout {
-                        spacing: 20px;
-                        alignment: start;
-                        SwagMaskedInput { width: root.column-width; rounded: true; label: "Phone"; mask: "XXX-XXX-XXX"; enabled: root.controls-enabled; }
-                        SwagInput { width: root.column-width; rounded: true; label: "Email"; text: "hello@"; error: "Enter a valid email"; enabled: root.controls-enabled; }
+                    rounded-inputs-section-row-2 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 92px;
+                        if rounded-inputs-section-row-2.active: HorizontalLayout {
+                            spacing: 20px;
+                            alignment: start;
+                            SwagMaskedInput { state-key: "gallery.SwagMaskedInput.2"; width: root.column-width; rounded: true; label: "Phone"; mask: "XXX-XXX-XXX"; enabled: root.controls-enabled; }
+                            SwagInput { state-key: "gallery.SwagInput.13"; width: root.column-width; rounded: true; label: "Email"; text: "hello@"; error: "Enter a valid email"; enabled: root.controls-enabled; }
+
+                        }
                     }
                 }
             }
@@ -882,23 +947,23 @@ export component AppWindow inherits Window {
                 if collapse-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Collapse"; }
-                    SwagCollapse {
+                    SwagCollapse { state-key: "gallery.SwagCollapse.1";
                         title: "Project";
                         icon: MynaIcons.folder;
                         expanded: true;
                         enabled: root.controls-enabled;
                         HorizontalLayout {
                             spacing: 20px;
-                            SwagInput { label: "Name"; text: "SwagUI"; }
-                            SwagInput { label: "Website"; placeholder: "https://"; }
+                            SwagInput { state-key: "gallery.SwagInput.14"; label: "Name"; text: "SwagUI"; }
+                            SwagInput { state-key: "gallery.SwagInput.15"; label: "Website"; placeholder: "https://"; }
                         }
                     }
-                    SwagCollapse {
+                    SwagCollapse { state-key: "gallery.SwagCollapse.2";
                         title: "Notifications";
                         icon: MynaIcons.bell;
                         enabled: root.controls-enabled;
-                        SwagCheckBox { text: "Email"; checked: true; }
-                        SwagCheckBox { text: "Push notifications"; }
+                        SwagCheckBox { state-key: "gallery.SwagCheckBox.2"; text: "Email"; checked: true; }
+                        SwagCheckBox { state-key: "gallery.SwagCheckBox.3"; text: "Push notifications"; }
                     }
                 }
             }
@@ -933,16 +998,16 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         SectionTitle { text: "Checkboxes"; }
                         alignment: start;
-                        SwagCheckBox { text: "Remember me"; checked: true; enabled: root.controls-enabled; }
-                        SwagCheckBox { text: "Send notifications"; enabled: root.controls-enabled; }
-                        SwagCheckBox { text: "Unavailable"; checked: true; enabled: false; }
+                        SwagCheckBox { state-key: "gallery.SwagCheckBox.4"; text: "Remember me"; checked: true; enabled: root.controls-enabled; }
+                        SwagCheckBox { state-key: "gallery.SwagCheckBox.5"; text: "Send notifications"; enabled: root.controls-enabled; }
+                        SwagCheckBox { state-key: "gallery.SwagCheckBox.6"; text: "Unavailable"; checked: true; enabled: false; }
                     }
 
                     VerticalLayout {
                         spacing: 12px;
                         SectionTitle { text: "Radio buttons"; }
                         alignment: start;
-                        SwagRadioGroup {
+                        SwagRadioGroup { state-key: "gallery.SwagRadioGroup.1";
                             options: ["Personal", "Team", "Enterprise"];
                             current-index: 1;
                             enabled: root.controls-enabled;
@@ -957,39 +1022,44 @@ export component AppWindow inherits Window {
                 if switchers-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Switchers"; }
-                    HorizontalLayout {
-                        spacing: 24px;
-                        VerticalLayout {
-                            spacing: 8px;
-                            alignment: start;
-                            Caption { text: "HyperOS"; }
-                            mi-switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
-                            mi-switcher { text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
-                            mi-switcher { text: "Disabled"; checked: true; enabled: false; }
-                        }
-                        VerticalLayout {
-                            spacing: 8px;
-                            alignment: start;
-                            Caption { text: "Android"; }
-                            android-switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
-                            android-switcher { text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
-                            android-switcher { text: "Disabled"; checked: true; enabled: false; }
-                        }
-                        VerticalLayout {
-                            spacing: 8px;
-                            alignment: start;
-                            Caption { text: "iOS"; }
-                            ios-switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
-                            ios-switcher { text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
-                            ios-switcher { text: "Disabled"; checked: true; enabled: false; }
-                        }
-                        VerticalLayout {
-                            spacing: 8px;
-                            alignment: start;
-                            Caption { text: "Swag"; }
-                            switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
-                            switcher { text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
-                            switcher { text: "Disabled"; checked: true; enabled: false; }
+                    switchers-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if switchers-section-row-1.active: HorizontalLayout {
+                            spacing: 24px;
+                            VerticalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Caption { text: "HyperOS"; }
+                                mi-switcher { state-key: "gallery.mi-switcher.1"; text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                                mi-switcher { state-key: "gallery.mi-switcher.2"; text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
+                                mi-switcher { state-key: "gallery.mi-switcher.3"; text: "Disabled"; checked: true; enabled: false; }
+                            }
+                            VerticalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Caption { text: "Android"; }
+                                android-switcher { state-key: "gallery.android-switcher.1"; text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                                android-switcher { state-key: "gallery.android-switcher.2"; text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
+                                android-switcher { state-key: "gallery.android-switcher.3"; text: "Disabled"; checked: true; enabled: false; }
+                            }
+                            VerticalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Caption { text: "iOS"; }
+                                ios-switcher { state-key: "gallery.ios-switcher.1"; text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                                ios-switcher { state-key: "gallery.ios-switcher.2"; text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
+                                ios-switcher { state-key: "gallery.ios-switcher.3"; text: "Disabled"; checked: true; enabled: false; }
+                            }
+                            VerticalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Caption { text: "Swag"; }
+                                switcher { state-key: "gallery.switcher.1"; text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                                switcher { state-key: "gallery.switcher.2"; text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
+                                switcher { state-key: "gallery.switcher.3"; text: "Disabled"; checked: true; enabled: false; }
+                            }
+
                         }
                     }
                     VerticalLayout {
@@ -998,9 +1068,9 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             spacing: 24px;
                             alignment: start;
-                            liquid-switcher { text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
-                            liquid-switcher { text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
-                            liquid-switcher { text: "Disabled"; checked: true; enabled: false; }
+                            liquid-switcher { state-key: "gallery.liquid-switcher.1"; text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
+                            liquid-switcher { state-key: "gallery.liquid-switcher.2"; text: self.checked ? "On" : "Off"; enabled: root.controls-enabled; }
+                            liquid-switcher { state-key: "gallery.liquid-switcher.3"; text: "Disabled"; checked: true; enabled: false; }
                         }
                     }
                 }
@@ -1014,22 +1084,27 @@ export component AppWindow inherits Window {
                 if sliders-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Sliders and numbers"; }
-                    HorizontalLayout {
-                        spacing: 20px;
-                        VerticalLayout {
-                            width: root.column-width; spacing: 8px;
-                            HorizontalLayout { Caption { text: "Slider"; horizontal-stretch: 1; } Caption { text: "\{round(root.volume)}%"; } }
-                            SwagSlider { value <=> root.volume; label: "Volume"; enabled: root.controls-enabled; }
-                        }
-                        VerticalLayout {
-                            width: root.column-width; spacing: 8px;
-                            HorizontalLayout { Caption { text: "Liquid slider"; horizontal-stretch: 1; } Caption { text: "\{round(liquid-level.value)}%"; } }
-                            liquid-level := liquid-slider { value: 65; step: 0; label: "Brightness"; enabled: root.controls-enabled; }
-                        }
-                        VerticalLayout {
-                            width: root.column-width; spacing: 8px;
-                            Caption { text: "Number input"; }
-                            SwagNumberInput { minimum: 0; maximum: 100; value: 24; enabled: root.controls-enabled; }
+                    sliders-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if sliders-section-row-1.active: HorizontalLayout {
+                            spacing: 20px;
+                            VerticalLayout {
+                                width: root.column-width; spacing: 8px;
+                                HorizontalLayout { Caption { text: "Slider"; horizontal-stretch: 1; } Caption { text: "\{round(root.volume)}%"; } }
+                                SwagSlider { value <=> root.volume; label: "Volume"; enabled: root.controls-enabled; }
+                            }
+                            VerticalLayout {
+                                width: root.column-width; spacing: 8px;
+                                HorizontalLayout { Caption { text: "Liquid slider"; horizontal-stretch: 1; } Caption { text: "\{round(liquid-level.value)}%"; } }
+                                liquid-level := liquid-slider { state-key: "gallery.liquid-slider.1"; value: 65; step: 0; label: "Brightness"; enabled: root.controls-enabled; }
+                            }
+                            VerticalLayout {
+                                width: root.column-width; spacing: 8px;
+                                Caption { text: "Number input"; }
+                                SwagNumberInput { state-key: "gallery.SwagNumberInput.1"; minimum: 0; maximum: 100; value: 24; enabled: root.controls-enabled; }
+                            }
+
                         }
                     }
                 }
@@ -1039,32 +1114,47 @@ export component AppWindow inherits Window {
                 estimated-height: 250px;
                 if progress-section.active: VerticalLayout {
                     spacing: 16px;
-                    HorizontalLayout {
-                        SectionTitle { text: "Progress and loading"; horizontal-stretch: 1; }
-                        SwagButton { text: "Simulate"; size: small; loading: root.demo-loading; enabled: root.controls-enabled; clicked => { root.start-loading(); } }
-                    }
-                    HorizontalLayout {
-                        spacing: 20px;
-                        VerticalLayout { width: root.column-width; alignment: start; spacing: 16px; Caption { text: "Determinate"; } SwagProgress { value: root.demo-progress; } Caption { text: "\{root.demo-progress}%"; } }
-                        VerticalLayout { width: root.column-width; alignment: start; spacing: 16px; Caption { text: "Indeterminate"; } SwagProgress { indeterminate: true; } }
-                        VerticalLayout { width: root.column-width; alignment: start; spacing: 8px; Caption { text: "Loading button"; } SwagButton { text: "Save project"; kind: blue; loading: root.demo-loading; enabled: root.controls-enabled; clicked => { root.start-loading(); } } }
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 20px;
-                        VerticalLayout {
-                            width: root.column-width; spacing: 16px;
-                            Caption { text: "Circular progress"; }
-                            HorizontalLayout {
-                                alignment: start; spacing: 12px;
-                                SwagCircularProgress { value: root.demo-progress; }
-                                Caption { text: "\{root.demo-progress}%"; vertical-alignment: center; }
-                            }
+                    progress-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if progress-section-row-1.active: HorizontalLayout {
+                            SectionTitle { text: "Progress and loading"; horizontal-stretch: 1; }
+                            SwagButton { text: "Simulate"; size: small; loading: root.demo-loading; enabled: root.controls-enabled; clicked => { root.start-loading(); } }
+
                         }
-                        VerticalLayout {
-                            width: root.column-width; spacing: 16px;
-                            Caption { text: "Spinner"; }
-                            Rectangle { height: 48px; SwagSpinner { y: (parent.height - self.height) / 2; } }
+                    }
+                    progress-section-row-2 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if progress-section-row-2.active: HorizontalLayout {
+                            spacing: 20px;
+                            VerticalLayout { width: root.column-width; alignment: start; spacing: 16px; Caption { text: "Determinate"; } SwagProgress { value: root.demo-progress; } Caption { text: "\{root.demo-progress}%"; } }
+                            VerticalLayout { width: root.column-width; alignment: start; spacing: 16px; Caption { text: "Indeterminate"; } SwagProgress { indeterminate: true; } }
+                            VerticalLayout { width: root.column-width; alignment: start; spacing: 8px; Caption { text: "Loading button"; } SwagButton { text: "Save project"; kind: blue; loading: root.demo-loading; enabled: root.controls-enabled; clicked => { root.start-loading(); } } }
+
+                        }
+                    }
+                    progress-section-row-3 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if progress-section-row-3.active: HorizontalLayout {
+                            alignment: start;
+                            spacing: 20px;
+                            VerticalLayout {
+                                width: root.column-width; spacing: 16px;
+                                Caption { text: "Circular progress"; }
+                                HorizontalLayout {
+                                    alignment: start; spacing: 12px;
+                                    SwagCircularProgress { value: root.demo-progress; }
+                                    Caption { text: "\{root.demo-progress}%"; vertical-alignment: center; }
+                                }
+                            }
+                            VerticalLayout {
+                                width: root.column-width; spacing: 16px;
+                                Caption { text: "Spinner"; }
+                                Rectangle { height: 48px; SwagSpinner { y: (parent.height - self.height) / 2; } }
+                            }
+
                         }
                     }
                 }
@@ -1075,22 +1165,32 @@ export component AppWindow inherits Window {
                 if chips-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Badges and chips"; }
-                    HorizontalLayout {
-                        alignment: start; spacing: 10px;
-                        SwagBadge { text: "Draft"; }
-                        SwagBadge { text: "12"; kind: info; }
-                        SwagBadge { text: "Online"; kind: success; }
-                        SwagBadge { text: "Pending"; kind: warning; }
-                        SwagBadge { text: "Error"; kind: danger; }
-                        SwagBadge { text: "Online"; kind: success; dot: true; }
+                    chips-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if chips-section-row-1.active: HorizontalLayout {
+                            alignment: start; spacing: 10px;
+                            SwagBadge { text: "Draft"; }
+                            SwagBadge { text: "12"; kind: info; }
+                            SwagBadge { text: "Online"; kind: success; }
+                            SwagBadge { text: "Pending"; kind: warning; }
+                            SwagBadge { text: "Error"; kind: danger; }
+                            SwagBadge { text: "Online"; kind: success; dot: true; }
+
+                        }
                     }
-                    HorizontalLayout {
-                        alignment: start; spacing: 10px;
-                        SwagChip { text: "Design"; selected: true; icon: MynaIcons.swatches; enabled: root.controls-enabled; }
-                        if root.chip-visible: SwagChip { text: "Rust"; dismissible: true; enabled: root.controls-enabled; dismissed => { root.chip-visible = false; } }
-                        SwagChip { text: "Slint"; enabled: root.controls-enabled; }
-                        SwagChip { text: "Disabled"; enabled: false; }
-                        if !root.chip-visible: SwagButton { text: "Restore"; size: small; kind: ghost; clicked => { root.chip-visible = true; } }
+                    chips-section-row-2 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if chips-section-row-2.active: HorizontalLayout {
+                            alignment: start; spacing: 10px;
+                            SwagChip { state-key: "gallery.SwagChip.1"; text: "Design"; selected: true; icon: MynaIcons.swatches; enabled: root.controls-enabled; }
+                            if root.chip-visible: SwagChip { state-key: "gallery.SwagChip.2"; text: "Rust"; dismissible: true; enabled: root.controls-enabled; dismissed => { root.chip-visible = false; } }
+                            SwagChip { state-key: "gallery.SwagChip.3"; text: "Slint"; enabled: root.controls-enabled; }
+                            SwagChip { state-key: "gallery.SwagChip.4"; text: "Disabled"; enabled: false; }
+                            if !root.chip-visible: SwagButton { text: "Restore"; size: small; kind: ghost; clicked => { root.chip-visible = true; } }
+
+                        }
                     }
                 }
             }
@@ -1100,13 +1200,18 @@ export component AppWindow inherits Window {
                 if menus-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Menus and overlays"; }
-                    HorizontalLayout {
-                        alignment: start; spacing: 12px;
-                        actions-button := SwagButton { api-name: "SwagMenu"; text: "Actions"; size: small; icon: MynaIcons.chevron-down; enabled: root.controls-enabled; clicked => { actions-menu.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
-                        palette-button := SwagButton { api-name: "SwagPopover"; text: "Palette"; size: small; icon: MynaIcons.swatches; enabled: root.controls-enabled; clicked => { palette-popover.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
-                        SwagButton { text: "Open drawer"; api-name: "SwagDrawer"; size: small; enabled: root.controls-enabled; clicked => { details-drawer.open = true; } }
-                        SwagButton { text: "Bottom sheet"; api-name: "SwagBottomSheet"; size: small; enabled: root.controls-enabled; clicked => { playback-sheet.open = true; } }
-                        SwagButton { text: "Tooltip"; api-name: "SwagTooltip"; icon: MynaIcons.info-circle; kind: ghost; size: small; tooltip: "Project information"; enabled: root.controls-enabled; }
+                    menus-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if menus-section-row-1.active: HorizontalLayout {
+                            alignment: start; spacing: 12px;
+                            actions-button := SwagButton { api-name: "SwagMenu"; text: "Actions"; size: small; icon: MynaIcons.chevron-down; enabled: root.controls-enabled; clicked => { actions-menu.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
+                            palette-button := SwagButton { api-name: "SwagPopover"; text: "Palette"; size: small; icon: MynaIcons.swatches; enabled: root.controls-enabled; clicked => { palette-popover.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
+                            SwagButton { text: "Open drawer"; api-name: "SwagDrawer"; size: small; enabled: root.controls-enabled; clicked => { details-drawer.open = true; } }
+                            SwagButton { text: "Bottom sheet"; api-name: "SwagBottomSheet"; size: small; enabled: root.controls-enabled; clicked => { playback-sheet.open = true; } }
+                            SwagButton { text: "Tooltip"; api-name: "SwagTooltip"; icon: MynaIcons.info-circle; kind: ghost; size: small; tooltip: "Project information"; enabled: root.controls-enabled; }
+
+                        }
                     }
                     SwagContextMenu {
                         height: 76px; items: root.action-items; enabled: root.controls-enabled;
@@ -1129,31 +1234,36 @@ export component AppWindow inherits Window {
                 if lists-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Lists and tables"; }
-                    HorizontalLayout {
-                        spacing: 20px;
-                        SwagList {
-                            width: root.column-width; height: 260px; enabled: root.controls-enabled;
-                            items: [
-                                { id: "swagui", title: "SwagUI", description: "Component library", icon: MynaIcons.folder, meta: "Rust" },
-                                { id: "home", title: "Swag Home", description: "Device dashboard", icon: MynaIcons.home, meta: "App" },
-                                { id: "docs", title: "Documentation", description: "API and examples", icon: MynaIcons.file-text, meta: "MD" },
-                                { id: "archive", title: "Archive", description: "Read only", icon: MynaIcons.archive, disabled: true }
-                            ];
-                            selected(index, id) => { root.last-action = id; }
-                            activated(index, id) => { details-drawer.open = true; }
-                        }
-                        SwagTable {
-                            width: root.column-width * 2 + 20px; height: 260px; enabled: root.controls-enabled;
-                            columns: ["Project", "Language", "Stars"];
-                            rows: [
-                                { id: "swagui", cells: ["SwagUI", "Rust", "120"] },
-                                { id: "home", cells: ["Swag Home", "Slint", "24"] },
-                                { id: "icons", cells: ["Myna UI", "SVG", "160"] },
-                                { id: "onest", cells: ["Onest", "Font", "8"] },
-                                { id: "docs", cells: ["Documentation", "Markdown", "42"] },
-                                { id: "preview", cells: ["Preview", "Rust", "12"] }
-                            ];
-                            selected(index, id) => { root.last-action = id; }
+                    lists-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if lists-section-row-1.active: HorizontalLayout {
+                            spacing: 20px;
+                            SwagList {
+                                width: root.column-width; height: 260px; enabled: root.controls-enabled;
+                                items: [
+                                    { id: "swagui", title: "SwagUI", description: "Component library", icon: MynaIcons.folder, meta: "Rust" },
+                                    { id: "home", title: "Swag Home", description: "Device dashboard", icon: MynaIcons.home, meta: "App" },
+                                    { id: "docs", title: "Documentation", description: "API and examples", icon: MynaIcons.file-text, meta: "MD" },
+                                    { id: "archive", title: "Archive", description: "Read only", icon: MynaIcons.archive, disabled: true }
+                                ];
+                                selected(index, id) => { root.last-action = id; }
+                                activated(index, id) => { details-drawer.open = true; }
+                            }
+                            SwagTable {
+                                width: root.column-width * 2 + 20px; height: 260px; enabled: root.controls-enabled;
+                                columns: ["Project", "Language", "Stars"];
+                                rows: [
+                                    { id: "swagui", cells: ["SwagUI", "Rust", "120"] },
+                                    { id: "home", cells: ["Swag Home", "Slint", "24"] },
+                                    { id: "icons", cells: ["Myna UI", "SVG", "160"] },
+                                    { id: "onest", cells: ["Onest", "Font", "8"] },
+                                    { id: "docs", cells: ["Documentation", "Markdown", "42"] },
+                                    { id: "preview", cells: ["Preview", "Rust", "12"] }
+                                ];
+                                selected(index, id) => { root.last-action = id; }
+                            }
+
                         }
                     }
                 }
@@ -1164,28 +1274,33 @@ export component AppWindow inherits Window {
                 if tree-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Tree and pickers"; }
-                    HorizontalLayout {
-                        spacing: 20px;
-                        SwagTreeView {
-                            width: root.column-width * 2 + 20px; height: 260px; enabled: root.controls-enabled;
-                            expanded-ids: ["project", "src"];
-                            nodes: [
-                                { id: "project", title: "SwagUI", icon: MynaIcons.folder },
-                                { id: "src", parent-id: "project", title: "src" },
-                                { id: "lib", parent-id: "src", title: "lib.rs" },
-                                { id: "ui", parent-id: "project", title: "ui" },
-                                { id: "components", parent-id: "ui", title: "swag.slint" },
-                                { id: "icons", parent-id: "ui", title: "icons.slint" },
-                                { id: "readme", parent-id: "project", title: "README.md" }
-                            ];
-                            selected(id) => { root.last-action = id; }
-                        }
-                        VerticalLayout {
-                            width: root.column-width; alignment: start; spacing: 12px;
-                            Caption { text: "Date picker"; }
-                            SwagDatePicker { enabled: root.controls-enabled; }
-                            Caption { text: "Time picker"; }
-                            SwagTimePicker { minute-step: 1; enabled: root.controls-enabled; }
+                    tree-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if tree-section-row-1.active: HorizontalLayout {
+                            spacing: 20px;
+                            SwagTreeView {
+                                width: root.column-width * 2 + 20px; height: 260px; enabled: root.controls-enabled;
+                                expanded-ids: ["project", "src"];
+                                nodes: [
+                                    { id: "project", title: "SwagUI", icon: MynaIcons.folder },
+                                    { id: "src", parent-id: "project", title: "src" },
+                                    { id: "lib", parent-id: "src", title: "lib.rs" },
+                                    { id: "ui", parent-id: "project", title: "ui" },
+                                    { id: "components", parent-id: "ui", title: "swag.slint" },
+                                    { id: "icons", parent-id: "ui", title: "icons.slint" },
+                                    { id: "readme", parent-id: "project", title: "README.md" }
+                                ];
+                                selected(id) => { root.last-action = id; }
+                            }
+                            VerticalLayout {
+                                width: root.column-width; alignment: start; spacing: 12px;
+                                Caption { text: "Date picker"; }
+                                SwagDatePicker { state-key: "gallery.SwagDatePicker.1"; enabled: root.controls-enabled; }
+                                Caption { text: "Time picker"; }
+                                SwagTimePicker { state-key: "gallery.SwagTimePicker.1"; minute-step: 1; enabled: root.controls-enabled; }
+                            }
+
                         }
                     }
                 }
@@ -1265,33 +1380,38 @@ export component AppWindow inherits Window {
                     spacing: 16px;
                     SectionTitle { text: "Small icons"; }
 
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 20px;
+                    small-icons-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if small-icons-section-row-1.active: HorizontalLayout {
+                            alignment: start;
+                            spacing: 20px;
 
-                        for item in [
-                            { label: "Solid", kind: ButtonKind.solid, icon: MynaIcons.plus, enabled: true },
-                            { label: "Soft", kind: ButtonKind.soft, icon: MynaIcons.bookmark, enabled: true },
-                            { label: "Muted", kind: ButtonKind.muted, icon: MynaIcons.heart, enabled: true },
-                            { label: "Glass", kind: ButtonKind.glass, icon: MynaIcons.arrow-right, enabled: true },
-                            { label: "Success", kind: ButtonKind.success, icon: MynaIcons.check, enabled: true },
-                            { label: "Danger", kind: ButtonKind.danger, icon: MynaIcons.trash, enabled: true },
-                            { label: "Blue", kind: ButtonKind.blue, icon: MynaIcons.send, enabled: true },
-                            { label: "Ghost", kind: ButtonKind.ghost, icon: MynaIcons.x, enabled: true },
-                            { label: "Disabled", kind: ButtonKind.muted, icon: MynaIcons.lock, enabled: false }
-                        ]: VerticalLayout {
-                            spacing: 9px;
-                            horizontal-stretch: 0;
-                            Caption { text: item.label; }
-                            SwagButton {
-                                text: item.label;
-                                icon: item.icon;
-                                compact: true;
-                                size: small;
-                                kind: item.kind;
-                                enabled: root.controls-enabled && item.enabled;
-                                clicked => { root.last-action = item.label; }
+                            for item in [
+                                { label: "Solid", kind: ButtonKind.solid, icon: MynaIcons.plus, enabled: true },
+                                { label: "Soft", kind: ButtonKind.soft, icon: MynaIcons.bookmark, enabled: true },
+                                { label: "Muted", kind: ButtonKind.muted, icon: MynaIcons.heart, enabled: true },
+                                { label: "Glass", kind: ButtonKind.glass, icon: MynaIcons.arrow-right, enabled: true },
+                                { label: "Success", kind: ButtonKind.success, icon: MynaIcons.check, enabled: true },
+                                { label: "Danger", kind: ButtonKind.danger, icon: MynaIcons.trash, enabled: true },
+                                { label: "Blue", kind: ButtonKind.blue, icon: MynaIcons.send, enabled: true },
+                                { label: "Ghost", kind: ButtonKind.ghost, icon: MynaIcons.x, enabled: true },
+                                { label: "Disabled", kind: ButtonKind.muted, icon: MynaIcons.lock, enabled: false }
+                            ]: VerticalLayout {
+                                spacing: 9px;
+                                horizontal-stretch: 0;
+                                Caption { text: item.label; }
+                                SwagButton {
+                                    text: item.label;
+                                    icon: item.icon;
+                                    compact: true;
+                                    size: small;
+                                    kind: item.kind;
+                                    enabled: root.controls-enabled && item.enabled;
+                                    clicked => { root.last-action = item.label; }
+                                }
                             }
+
                         }
                     }
                 }
@@ -1406,34 +1526,39 @@ export component AppWindow inherits Window {
                 if alerts-section.active: VerticalLayout {
                     spacing: 12px;
 
-                    HorizontalLayout {
-                        alignment: space-between;
-                        SectionTitle { text: "Alerts"; vertical-alignment: center; }
-                        HorizontalLayout {
-                            alignment: end;
-                            spacing: 12px;
+                    alerts-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if alerts-section-row-1.active: HorizontalLayout {
+                            alignment: space-between;
+                            SectionTitle { text: "Alerts"; vertical-alignment: center; }
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 12px;
 
-                            if !root.info-alert-visible: SwagButton {
-                                text: "Restore";
-                                icon: MynaIcons.refresh;
-                                size: small;
-                                kind: ghost;
-                                enabled: root.controls-enabled;
-                                clicked => { root.info-alert-visible = true; }
-                            }
-                            SwagButton {
-                                text: "Simulate alert";
-                                icon: MynaIcons.bell;
-                                size: small;
-                                kind: muted;
-                                enabled: root.controls-enabled;
-                                clicked => {
-                                    alert-timeout.stop();
-                                    root.simulated-alert-index = Math.mod(root.simulated-alert-index + 1, 5);
-                                    root.simulated-alert-visible = true;
-                                    alert-timeout.start();
+                                if !root.info-alert-visible: SwagButton {
+                                    text: "Restore";
+                                    icon: MynaIcons.refresh;
+                                    size: small;
+                                    kind: ghost;
+                                    enabled: root.controls-enabled;
+                                    clicked => { root.info-alert-visible = true; }
+                                }
+                                SwagButton {
+                                    text: "Simulate alert";
+                                    icon: MynaIcons.bell;
+                                    size: small;
+                                    kind: muted;
+                                    enabled: root.controls-enabled;
+                                    clicked => {
+                                        alert-timeout.stop();
+                                        root.simulated-alert-index = Math.mod(root.simulated-alert-index + 1, 5);
+                                        root.simulated-alert-visible = true;
+                                        alert-timeout.start();
+                                    }
                                 }
                             }
+
                         }
                     }
 
@@ -1472,22 +1597,27 @@ export component AppWindow inherits Window {
                 if code-section.active: VerticalLayout {
                     spacing: 16px;
 
-                    HorizontalLayout {
-                        alignment: space-between;
-                        SectionTitle { text: "Code"; vertical-alignment: center; }
-                        code-tabs-scroll := ScrollView {
-                            width: min(1010px, root.catalogue-width - 160px);
-                            height: 60px;
-                            horizontal-scrollbar-policy: as-needed;
-                            vertical-scrollbar-policy: always-off;
-                            content-width: max(self.visible-width, 810px);
-                            content-height: 48px;
-                            code-language := SwagTabs {
-                                current-index <=> root.code-language-index;
-                                width: code-tabs-scroll.content-width;
-                                tabs: ["Rust", "Slint", "JSON", "CSS", "HTML", "JavaScript", "TSX", "C++", "Go"];
-                                enabled: root.controls-enabled;
+                    code-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if code-section-row-1.active: HorizontalLayout {
+                            alignment: space-between;
+                            SectionTitle { text: "Code"; vertical-alignment: center; }
+                            code-tabs-scroll := ScrollView {
+                                width: min(1010px, root.catalogue-width - 160px);
+                                height: 60px;
+                                horizontal-scrollbar-policy: as-needed;
+                                vertical-scrollbar-policy: always-off;
+                                content-width: max(self.visible-width, 810px);
+                                content-height: 48px;
+                                code-language := SwagTabs {
+                                    current-index <=> root.code-language-index;
+                                    width: code-tabs-scroll.content-width;
+                                    tabs: ["Rust", "Slint", "JSON", "CSS", "HTML", "JavaScript", "TSX", "C++", "Go"];
+                                    enabled: root.controls-enabled;
+                                }
                             }
+
                         }
                     }
 
@@ -1507,21 +1637,26 @@ export component AppWindow inherits Window {
                 if typography-section.active: VerticalLayout {
                     spacing: 18px;
                     SectionTitle { text: "Typography"; }
-                    HorizontalLayout {
-                        spacing: 40px;
-                        VerticalLayout {
-                            spacing: 12px;
-                            alignment: start;
-                            SwagText { kind: h1; text: "Heading 1"; }
-                            SwagText { kind: h2; text: "Heading 2"; }
-                            SwagText { kind: h3; text: "Heading 3"; }
-                        }
-                        VerticalLayout {
-                            spacing: 12px;
-                            alignment: start;
-                            SwagText { kind: h4; text: "Heading 4"; }
-                            SwagText { kind: h5; text: "Heading 5"; }
-                            SwagText { kind: h6; text: "Heading 6"; }
+                    typography-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if typography-section-row-1.active: HorizontalLayout {
+                            spacing: 40px;
+                            VerticalLayout {
+                                spacing: 12px;
+                                alignment: start;
+                                SwagText { kind: h1; text: "Heading 1"; }
+                                SwagText { kind: h2; text: "Heading 2"; }
+                                SwagText { kind: h3; text: "Heading 3"; }
+                            }
+                            VerticalLayout {
+                                spacing: 12px;
+                                alignment: start;
+                                SwagText { kind: h4; text: "Heading 4"; }
+                                SwagText { kind: h5; text: "Heading 5"; }
+                                SwagText { kind: h6; text: "Heading 6"; }
+                            }
+
                         }
                     }
                     SwagText { text: "Body text"; }
@@ -1536,28 +1671,33 @@ export component AppWindow inherits Window {
                 if charts-section.active: VerticalLayout {
                     spacing: 20px;
                     SectionTitle { text: "Charts"; }
-                    for row in 4: HorizontalLayout {
-                        spacing: 20px;
-                        for column in 2: VerticalLayout {
-                            spacing: 12px;
-                            width: (root.catalogue-width - 100px) / 2;
-                            private property <int> index: row * 2 + column;
-                            private property <ChartKind> chart-kind: [ChartKind.area, ChartKind.steam, ChartKind.line, ChartKind.step, ChartKind.bars, ChartKind.horizontal-bars, ChartKind.scatter, ChartKind.donut][self.index];
-                            Caption { text: ["Gradient", "Steam", "Lines", "Steps", "Columns", "Horizontal bars", "Points", "Donut"][parent.index]; }
-                            SwagChart {
-                                height: 210px;
-                                kind: parent.chart-kind;
-                                tint: parent.index == 0 ? #8f80ff : parent.index == 3 ? #44cfa5 : parent.index == 4 ? #f2aa66 : parent.index == 6 ? #ef82b2 : SwagTheme.accent;
-                                data: parent.chart-kind == ChartKind.donut || parent.chart-kind == ChartKind.horizontal-bars ? [42, 28, 18, 12] : [18, 25, 22, 40, 34, 46, 42, 60, 48, 66, 58, 76];
-                                labels: parent.chart-kind == ChartKind.donut || parent.chart-kind == ChartKind.horizontal-bars ? ["Rust", "Slint", "C++", "Other"] : ["10:00", "10:15", "10:30", "10:45", "11:00", "11:15", "11:30", "11:45", "12:00", "12:15", "12:30", "12:45"];
-                                series: parent.chart-kind == ChartKind.steam ? [
-                                    { name: "Network", tint: #4aa8e0, values: [18, 25, 22, 40, 34, 46, 42, 60, 48, 66, 58, 76] },
-                                    { name: "Disk", tint: #95c45c, values: [34, 30, 45, 42, 54, 48, 62, 56, 72, 68, 80, 74] }
-                                ] : parent.chart-kind == ChartKind.line ? [
-                                    { name: "Download", tint: #69acff, values: [18, 25, 22, 40, 34, 46, 42, 60, 48, 66, 58, 76] },
-                                    { name: "Upload", tint: #b38bf5, values: [12, 16, 14, 24, 20, 28, 32, 26, 40, 34, 44, 40] }
-                                ] : [];
+                    for row in 4: charts-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 240px;
+                        if charts-section-row-1.active: HorizontalLayout {
+                            spacing: 20px;
+                            for column in 2: VerticalLayout {
+                                spacing: 12px;
+                                width: (root.catalogue-width - 100px) / 2;
+                                private property <int> index: row * 2 + column;
+                                private property <ChartKind> chart-kind: [ChartKind.area, ChartKind.steam, ChartKind.line, ChartKind.step, ChartKind.bars, ChartKind.horizontal-bars, ChartKind.scatter, ChartKind.donut][self.index];
+                                Caption { text: ["Gradient", "Steam", "Lines", "Steps", "Columns", "Horizontal bars", "Points", "Donut"][parent.index]; }
+                                SwagChart {
+                                    height: 210px;
+                                    kind: parent.chart-kind;
+                                    tint: parent.index == 0 ? #8f80ff : parent.index == 3 ? #44cfa5 : parent.index == 4 ? #f2aa66 : parent.index == 6 ? #ef82b2 : SwagTheme.accent;
+                                    data: parent.chart-kind == ChartKind.donut || parent.chart-kind == ChartKind.horizontal-bars ? [42, 28, 18, 12] : [18, 25, 22, 40, 34, 46, 42, 60, 48, 66, 58, 76];
+                                    labels: parent.chart-kind == ChartKind.donut || parent.chart-kind == ChartKind.horizontal-bars ? ["Rust", "Slint", "C++", "Other"] : ["10:00", "10:15", "10:30", "10:45", "11:00", "11:15", "11:30", "11:45", "12:00", "12:15", "12:30", "12:45"];
+                                    series: parent.chart-kind == ChartKind.steam ? [
+                                        { name: "Network", tint: #4aa8e0, values: [18, 25, 22, 40, 34, 46, 42, 60, 48, 66, 58, 76] },
+                                        { name: "Disk", tint: #95c45c, values: [34, 30, 45, 42, 54, 48, 62, 56, 72, 68, 80, 74] }
+                                    ] : parent.chart-kind == ChartKind.line ? [
+                                        { name: "Download", tint: #69acff, values: [18, 25, 22, 40, 34, 46, 42, 60, 48, 66, 58, 76] },
+                                        { name: "Upload", tint: #b38bf5, values: [12, 16, 14, 24, 20, 28, 32, 26, 40, 34, 44, 40] }
+                                    ] : [];
+                                }
                             }
+
                         }
                     }
                     Caption { text: "Sparkline"; }
@@ -1574,59 +1714,69 @@ export component AppWindow inherits Window {
                 if icons-section.active: VerticalLayout {
                     spacing: 16px;
 
-                    HorizontalLayout {
-                        spacing: 20px;
-                        alignment: space-between;
+                    icons-section-row-1 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 92px;
+                        if icons-section-row-1.active: HorizontalLayout {
+                            spacing: 20px;
+                            alignment: space-between;
 
-                        HorizontalLayout {
-                            spacing: 12px;
-                            alignment: start;
-                            SectionTitle { text: "MynaUI icons"; vertical-alignment: center; }
-                            Caption { text: root.icon-items.length; vertical-alignment: center; }
-                            if root.icon-page-count > 1: Rectangle {
-                                width: icon-pages.preferred-width;
-                                icon-pages := HorizontalLayout {
-                                    y: (parent.height - self.height) / 2; height: 28px;
-                                    spacing: 6px;
-                                    SwagButton { text: "Previous page"; tooltip: "Previous page"; icon: MynaIcons.chevron-left; compact: true; kind: ghost; size: small; enabled: root.icon-page > 0; clicked => { root.icon-page -= 1; } }
-                                    Caption { text: "\{root.icon-page + 1} / \{root.icon-page-count}"; vertical-alignment: center; }
-                                    SwagButton { text: "Next page"; tooltip: "Next page"; icon: MynaIcons.chevron-right; compact: true; kind: ghost; size: small; enabled: root.icon-page < root.icon-page-count - 1; clicked => { root.icon-page += 1; } }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                alignment: start;
+                                SectionTitle { text: "MynaUI icons"; vertical-alignment: center; }
+                                Caption { text: root.icon-items.length; vertical-alignment: center; }
+                                if root.icon-page-count > 1: Rectangle {
+                                    width: icon-pages.preferred-width;
+                                    icon-pages := HorizontalLayout {
+                                        y: (parent.height - self.height) / 2; height: 28px;
+                                        spacing: 6px;
+                                        SwagButton { text: "Previous page"; tooltip: "Previous page"; icon: MynaIcons.chevron-left; compact: true; kind: ghost; size: small; enabled: root.icon-page > 0; clicked => { root.icon-page -= 1; } }
+                                        Caption { text: "\{root.icon-page + 1} / \{root.icon-page-count}"; vertical-alignment: center; }
+                                        SwagButton { text: "Next page"; tooltip: "Next page"; icon: MynaIcons.chevron-right; compact: true; kind: ghost; size: small; enabled: root.icon-page < root.icon-page-count - 1; clicked => { root.icon-page += 1; } }
+                                    }
                                 }
                             }
-                        }
 
-                        SwagInput {
-                            width: 300px;
-                            placeholder: "Search icons";
-                            text <=> root.icon-query;
-                            icon: MynaIcons.search;
-                            edited(query) => { root.icon-search-edited(query); }
+                            SwagInput {
+                                width: 300px;
+                                placeholder: "Search icons";
+                                text <=> root.icon-query;
+                                icon: MynaIcons.search;
+                                edited(query) => { root.icon-search-edited(query); }
+                            }
+
                         }
                     }
 
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 12px;
+                    icons-section-row-2 := SwagLazy {
+                        enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
+                        estimated-height: 48px;
+                        if icons-section-row-2.active: HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
 
-                        Rectangle {
-                            width: 24px;
-                            height: 28px;
-                            Image {
-                                y: 2px;
+                            Rectangle {
                                 width: 24px;
-                                height: 24px;
-                                source: root.selected-icon.source;
-                                colorize: SwagTheme.foreground;
-                                accessible-role: none;
+                                height: 28px;
+                                Image {
+                                    y: 2px;
+                                    width: 24px;
+                                    height: 24px;
+                                    source: root.selected-icon.source;
+                                    colorize: SwagTheme.foreground;
+                                    accessible-role: none;
+                                }
                             }
-                        }
 
-                        Text {
-                            text: "icon: MynaIcons." + root.selected-icon.name + ";";
-                            color: SwagTheme.secondary;
-                            font-family: "Consolas";
-                            font-size: 14px;
-                            vertical-alignment: center;
+                            Text {
+                                text: "icon: MynaIcons." + root.selected-icon.name + ";";
+                                color: SwagTheme.secondary;
+                                font-family: "Consolas";
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
+
                         }
                     }
 
@@ -1700,10 +1850,10 @@ export component AppWindow inherits Window {
 
     details-drawer := SwagDrawer {
         title: "Project details";
-        SwagInput { label: "Name"; text: "SwagUI"; }
+        SwagInput { state-key: "gallery.SwagInput.16"; label: "Name"; text: "SwagUI"; }
         Caption { text: "Due date"; }
-        SwagDatePicker { }
-        SwagCheckBox { text: "Notifications"; checked: true; }
+        SwagDatePicker { state-key: "gallery.SwagDatePicker.2"; }
+        SwagCheckBox { state-key: "gallery.SwagCheckBox.7"; text: "Notifications"; checked: true; }
         SwagButton { text: "Save"; kind: blue; clicked => { root.last-action = "Updated"; details-drawer.close(); } }
     }
 
@@ -1711,7 +1861,7 @@ export component AppWindow inherits Window {
         title: "Playback"; panel-extent: 300px;
         Caption { text: "Volume"; }
         SwagSlider { value <=> root.volume; label: "Volume"; }
-        SwagCheckBox { text: "Spatial audio"; }
+        SwagCheckBox { state-key: "gallery.SwagCheckBox.8"; text: "Spatial audio"; }
         SwagButton { text: "Done"; kind: blue; clicked => { playback-sheet.close(); } }
     }
 

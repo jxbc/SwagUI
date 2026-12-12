@@ -80,6 +80,82 @@ impl<R: femtovg::Renderer + TextureImporter> ItemGraphicsCacheEntry<R> {
 
 pub(super) type ItemGraphicsCache<R> = ItemCache<Option<ItemGraphicsCacheEntry<R>>>;
 pub(super) type LayerCache<R> = ItemCache<Option<(PhysicalPoint, Rc<Texture<R>>)>>;
+pub(super) type LayerBoundsCache = ItemCache<(LogicalRect, bool)>;
+pub(super) type PathCache =
+    ItemCache<Option<(LogicalVector, Rc<femtovg::Path>, Option<Rc<femtovg::Path>>)>>;
+
+#[derive(Default)]
+pub(super) struct LayerBudget {
+    frame: std::cell::Cell<u64>,
+    pub evictions: std::cell::Cell<u64>,
+    entries: RefCell<
+        std::collections::HashMap<(usize, u32), (i_slint_core::item_tree::ItemWeak, usize, u64)>,
+    >,
+}
+
+impl LayerBudget {
+    pub fn used_bytes(&self) -> usize {
+        self.entries
+            .borrow()
+            .values()
+            .filter(|(weak, _, _)| weak.upgrade().is_some())
+            .map(|(_, bytes, _)| *bytes)
+            .sum()
+    }
+    fn key(item: &ItemRc) -> (usize, u32) {
+        (
+            (&**item.item_tree()) as *const _ as *const () as usize,
+            item.index(),
+        )
+    }
+
+    pub fn clear(&self) {
+        self.entries.borrow_mut().clear();
+    }
+
+    fn release(&self, item: &ItemRc) {
+        self.entries.borrow_mut().remove(&Self::key(item));
+    }
+
+    fn reserve<R: femtovg::Renderer + TextureImporter>(
+        &self,
+        item: &ItemRc,
+        bytes: usize,
+        cache: &LayerCache<R>,
+    ) -> bool {
+        const LIMIT: usize = 8 * 1024 * 1024;
+        if bytes > LIMIT {
+            return false;
+        }
+        let key = Self::key(item);
+        let frame = self.frame.get();
+        let mut entries = self.entries.borrow_mut();
+        entries.retain(|_, (item, _, _)| item.upgrade().is_some());
+        let mut used = entries
+            .iter()
+            .filter(|(entry, _)| **entry != key)
+            .map(|(_, (_, size, _))| *size)
+            .sum::<usize>();
+        while used + bytes > LIMIT {
+            let oldest = entries
+                .iter()
+                .filter(|(entry, (_, _, used_frame))| **entry != key && *used_frame != frame)
+                .min_by_key(|(_, (_, _, used_frame))| *used_frame)
+                .map(|(key, _)| *key);
+            let Some(oldest) = oldest else {
+                return false;
+            };
+            let (weak, size, _) = entries.remove(&oldest).unwrap();
+            self.evictions.set(self.evictions.get().wrapping_add(1));
+            used -= size;
+            if let Some(item) = weak.upgrade() {
+                cache.release(&item);
+            }
+        }
+        entries.insert(key, (item.downgrade(), bytes, frame));
+        true
+    }
+}
 
 #[derive(Clone)]
 struct State {
@@ -91,6 +167,10 @@ struct State {
 pub struct GLItemRenderer<'a, R: femtovg::Renderer + TextureImporter> {
     graphics_cache: &'a ItemGraphicsCache<R>,
     layer_cache: &'a LayerCache<R>,
+    layer_bounds_cache: &'a LayerBoundsCache,
+    path_cache: &'a PathCache,
+    path_builds: &'a std::cell::Cell<u64>,
+    layer_budget: &'a LayerBudget,
     texture_cache: &'a RefCell<super::images::TextureCache<R>>,
     box_shadow_cache: &'a FemtovgBoxShadowCache<R>,
     canvas: CanvasRc<R>,
@@ -391,7 +471,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
     fn draw_rectangle(
         &mut self,
         rect: Pin<&dyn RenderRectangle>,
-        _: &ItemRc,
+        item_rc: &ItemRc,
         size: LogicalSize,
         _cache: &CachedRenderingData,
     ) {
@@ -399,8 +479,18 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         if geometry.is_empty() {
             return;
         }
-        // TODO: cache path in item to avoid re-tesselation
-        let path = rect_to_path(geometry);
+        let Some((_, path, _)) = self.path_cache.get_or_update_cache_entry(item_rc, || {
+            self.path_builds.set(self.path_builds.get().wrapping_add(1));
+            Some((
+                LogicalVector::default(),
+                Rc::new(rect_to_path(PhysicalRect::from(
+                    item_rc.geometry().size * self.scale_factor,
+                ))),
+                None,
+            ))
+        }) else {
+            return;
+        };
         let paint = match self.brush_to_paint(rect.background(), geometry.size) {
             Some(paint) => paint,
             None => return,
@@ -414,11 +504,31 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
     fn draw_border_rectangle(
         &mut self,
         rect: Pin<&dyn RenderBorderRectangle>,
-        _: &ItemRc,
+        item_rc: &ItemRc,
         size: LogicalSize,
         _: &CachedRenderingData,
     ) {
         let Some(layout) = BorderRectLayout::new(rect, size, self.scale_factor) else {
+            return;
+        };
+        let Some((_, background_path, border_path)) =
+            self.path_cache.get_or_update_cache_entry(item_rc, || {
+                self.path_builds.set(self.path_builds.get().wrapping_add(1));
+                let layout =
+                    BorderRectLayout::new(rect, item_rc.geometry().size, self.scale_factor)?;
+                Some((
+                    LogicalVector::default(),
+                    Rc::new(rect_with_radius_to_path(
+                        layout.background_rect,
+                        layout.background_radius,
+                    )),
+                    Some(Rc::new(rect_with_radius_to_path(
+                        layout.border_rect,
+                        layout.border_radius,
+                    ))),
+                ))
+            })
+        else {
             return;
         };
 
@@ -436,12 +546,9 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
 
         let mut canvas = self.canvas.borrow_mut();
         if let Some(paint) = fill_paint {
-            let background_path =
-                rect_with_radius_to_path(layout.background_rect, layout.background_radius);
             canvas.fill_path(&background_path, &paint);
         }
-        if let Some(border_paint) = border_paint {
-            let border_path = rect_with_radius_to_path(layout.border_rect, layout.border_radius);
+        if let (Some(border_paint), Some(border_path)) = (border_paint, border_path) {
             canvas.stroke_path(&border_path, &border_paint);
         }
     }
@@ -512,7 +619,12 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
     }
 
     fn draw_path(&mut self, path: Pin<&items::Path>, item_rc: &ItemRc, size: LogicalSize) {
-        let Some((offset, femtovg_path)) = fitted_femtovg_path(path, item_rc, self.scale_factor)
+        let Some((offset, femtovg_path, _)) =
+            self.path_cache.get_or_update_cache_entry(item_rc, || {
+                self.path_builds.set(self.path_builds.get().wrapping_add(1));
+                fitted_femtovg_path(path, item_rc, self.scale_factor)
+                    .map(|(offset, path)| (offset, Rc::new(path), None))
+            })
         else {
             return;
         };
@@ -755,13 +867,59 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         self_rc: &ItemRc,
         _size: LogicalSize,
     ) -> RenderingResult {
-        // A cached layer would hide the backdrop from the blur, see `draw_wrapped_backdrop_blur`.
-        if layer_item.cache_rendering_hint() && !layer_item.wraps_backdrop_blur() {
-            self.render_and_blend_layer(1.0, self_rc)
-        } else {
+        if !layer_item.cache_rendering_hint() || layer_item.wraps_backdrop_blur() {
+            self.layer_budget.release(self_rc);
             self.layer_cache.release(self_rc);
-            RenderingResult::ContinueRenderingChildren
+            self.layer_bounds_cache.release(self_rc);
+            return RenderingResult::ContinueRenderingChildren;
         }
+        let (bounds, backdrop) = self
+            .layer_bounds_cache
+            .get_or_update_cache_entry(self_rc, || {
+                let bounds = i_slint_core::item_rendering::item_children_bounding_rect(
+                    self_rc,
+                    &self.window().window_adapter(),
+                );
+                let backdrop = self_rc
+                    .visit_descendants(|item| {
+                        if item
+                            .downcast::<items::BackdropBlur>()
+                            .is_some_and(|blur| blur.as_pin_ref().blur().get() > 0.0)
+                        {
+                            std::ops::ControlFlow::Break(())
+                        } else {
+                            std::ops::ControlFlow::Continue(())
+                        }
+                    })
+                    .is_some();
+                (bounds, backdrop)
+            });
+        if !self.get_current_clip().intersects(&bounds) {
+            self.layer_budget.release(self_rc);
+            self.layer_cache.release(self_rc);
+            self_rc.visit_descendants::<()>(|item| {
+                self.layer_budget.release(item);
+                self.layer_cache.release(item);
+                std::ops::ControlFlow::Continue(())
+            });
+            return RenderingResult::ContinueRenderingWithoutChildren;
+        }
+        let physical_size = bounds.size * self.scale_factor;
+        if physical_size.width > 4096.0
+            || physical_size.height > 4096.0
+            || physical_size.width * physical_size.height > 4_194_304.0
+            || backdrop
+            || !self.layer_budget.reserve(
+                self_rc,
+                physical_size.width.ceil() as usize * physical_size.height.ceil() as usize * 4,
+                self.layer_cache,
+            )
+        {
+            self.layer_budget.release(self_rc);
+            self.layer_cache.release(self_rc);
+            return RenderingResult::ContinueRenderingChildren;
+        }
+        self.render_and_blend_layer(1.0, self_rc)
     }
 
     fn visit_clip(
@@ -1329,6 +1487,10 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         canvas: &CanvasRc<R>,
         graphics_cache: &'a ItemGraphicsCache<R>,
         layer_cache: &'a LayerCache<R>,
+        layer_bounds_cache: &'a LayerBoundsCache,
+        path_cache: &'a PathCache,
+        path_builds: &'a std::cell::Cell<u64>,
+        layer_budget: &'a LayerBudget,
         texture_cache: &'a RefCell<super::images::TextureCache<R>>,
         box_shadow_cache: &'a FemtovgBoxShadowCache<R>,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
@@ -1338,9 +1500,16 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         render_target: femtovg::RenderTarget,
     ) -> Self {
         let scale_factor = ScaleFactor::new(window.scale_factor());
+        layer_budget
+            .frame
+            .set(layer_budget.frame.get().wrapping_add(1));
         Self {
             graphics_cache,
             layer_cache,
+            layer_bounds_cache,
+            path_cache,
+            path_builds,
+            layer_budget,
             texture_cache,
             box_shadow_cache,
             canvas: canvas.clone(),
@@ -1475,8 +1644,12 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
             let item = contour_rc.borrow();
             if let Some(contour) = items::ItemRef::downcast_pin::<items::Path>(item) {
                 if contour.clip() {
-                    if let Some((offset, path)) =
-                        fitted_femtovg_path(contour, &contour_rc, self.scale_factor)
+                    if let Some((offset, path, _)) =
+                        self.path_cache.get_or_update_cache_entry(&contour_rc, || {
+                            self.path_builds.set(self.path_builds.get().wrapping_add(1));
+                            fitted_femtovg_path(contour, &contour_rc, self.scale_factor)
+                                .map(|(offset, path)| (offset, Rc::new(path), None))
+                        })
                     {
                         let offset = (contour_rc.geometry().origin - self_rc.geometry().origin
                             + offset)

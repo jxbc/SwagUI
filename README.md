@@ -58,7 +58,7 @@ export component ProjectForm inherits VerticalLayout {
 | [Alerts](docs/components/alert/README.md) | `SwagAlert` |
 | [Code](docs/components/code/README.md) | `SwagCode` |
 | [Typography](docs/components/text/README.md) | `SwagText` |
-| [Rendering](docs/components/lazy/README.md) | `SwagLazy`, `SwagConfig` |
+| [Rendering and state](docs/components/lazy/README.md) | `SwagLazy`, `SwagConfig`, `SwagState`, `PerformanceMode` |
 | [Sliders](docs/components/slider/README.md) | `SwagSlider`, `liquid-slider` |
 | [Number input](docs/components/number-input/README.md) | `SwagNumberInput` |
 | [Progress and loading](docs/components/progress/README.md) | `SwagProgress`, `SwagCircularProgress`, `SwagSpinner` |
