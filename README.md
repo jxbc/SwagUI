@@ -33,6 +33,16 @@ export component ProjectForm inherits VerticalLayout {
 
 [Get started](docs/getting-started/README.md#using-swagui-in-your-project)
 
+## Dashboard template
+
+[Light/dark dashboard](examples/dashboard/README.md) with Jelly controls, rounded inputs and a Facebook, TikTok, Telegram and Cloud Engine selector.
+
+```powershell
+.\scripts\New-SwagApp.ps1 TRYTON
+```
+
+Creates a sibling project from the working dashboard example. Add `-Run` to launch it, or use `-Destination` to choose its directory. Preview the template with `cargo run -p swag-ui-dashboard`.
+
 ## Components
 
 | Component | API |

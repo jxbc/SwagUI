@@ -4130,6 +4130,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "swag-ui-dashboard"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "swag-ui",
+]
+
+[[package]]
 name = "swag-ui-gallery"
 version = "1.4.4"
 dependencies = [
