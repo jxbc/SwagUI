@@ -2268,6 +2268,139 @@ mod tests {
     }
 
     #[test]
+    fn date_picker_highlights_today_and_blocks_past_dates() {
+        use slint::ComponentHandle;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{Key, PointerEventButton, WindowAdapter, WindowEvent};
+        use std::rc::Rc;
+
+        struct TestPlatform(Rc<MinimalSoftwareWindow>);
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(TestPlatform(adapter.clone()))).unwrap();
+        let window = widget_probe::WidgetProbe::new().unwrap();
+        fn date(year: i32, month: i32, day: i32) -> swag_ui::SwagDate {
+            swag_ui::SwagDate { year, month, day }
+        }
+        window
+            .global::<swag_ui::WidgetLogic>()
+            .on_today(|| date(2024, 2, 29));
+        adapter.set_size(slint::PhysicalSize::new(1000, 900));
+        window.show().unwrap();
+        let render = |name: &str| {
+            slint::platform::update_timers_and_animations();
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(1000, 900);
+            adapter.window().request_redraw();
+            adapter.draw_if_needed(|renderer| {
+                renderer.render(pixels.make_mut_slice(), 1000);
+            });
+            if let Some(directory) = std::env::var_os("SWAG_UI_SNAPSHOT_DIR") {
+                std::fs::create_dir_all(&directory).unwrap();
+                image::save_buffer(
+                    std::path::PathBuf::from(directory).join(format!("{name}.png")),
+                    pixels.as_bytes(),
+                    1000,
+                    900,
+                    image::ColorType::Rgb8,
+                )
+                .unwrap();
+            }
+            pixels
+        };
+        let key = |key: Key| {
+            let text: slint::SharedString = key.into();
+            adapter
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            adapter
+                .window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+        };
+        render("date-default");
+        window.invoke_show_date();
+        let plain = render("date-no-outline");
+        window.set_date_highlight_today(true);
+        let outlined = render("date-today-outline");
+        let changed_pixels = (385..420)
+            .flat_map(|y| (355..394).map(move |x| y * 1000 + x))
+            .filter(|&index| plain.as_slice()[index] != outlined.as_slice()[index])
+            .count();
+        assert!(
+            changed_pixels > 40,
+            "Today's outline must be visible independently of selection"
+        );
+        key(Key::Escape);
+        window.set_date_disable_past(true);
+        render("date-clamped");
+        assert_eq!(window.get_date_value(), date(2024, 2, 29));
+        window.invoke_show_date();
+        render("date-disabled-past");
+        let position = slint::LogicalPosition::new(333.0, 402.0);
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+        adapter
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+        assert!(window.get_date_open());
+        assert_eq!(window.get_date_value(), date(2024, 2, 29));
+        window.invoke_choose_date(date(2024, 2, 28));
+        assert!(window.get_date_open());
+        key(Key::LeftArrow);
+        key(Key::Return);
+        assert!(!window.get_date_open());
+        assert_eq!(window.get_date_value(), date(2024, 2, 29));
+        window.invoke_show_date();
+        render("date-today-selected");
+        key(Key::RightArrow);
+        key(Key::Return);
+        assert_eq!(window.get_date_value(), date(2024, 3, 1));
+        window.set_date_minimum(date(2024, 3, 5));
+        render("date-minimum");
+        assert_eq!(window.get_date_value(), date(2024, 3, 5));
+        window.invoke_choose_date(date(2024, 3, 4));
+        assert_eq!(window.get_date_value(), date(2024, 3, 5));
+        window.set_date_maximum(date(2024, 3, 6));
+        render("date-maximum");
+        window.invoke_choose_date(date(2024, 3, 7));
+        assert_eq!(window.get_date_value(), date(2024, 3, 5));
+        window.invoke_choose_date(date(2024, 3, 6));
+        assert_eq!(window.get_date_value(), date(2024, 3, 6));
+        window.set_date_minimum(date(2024, 1, 1));
+        window.set_date_disable_past(false);
+        render("date-unrestricted");
+        window.invoke_choose_date(date(2024, 2, 28));
+        assert_eq!(window.get_date_value(), date(2024, 2, 28));
+        window.set_date_disable_past(true);
+        window.invoke_show_date();
+        render("date-before-rollover");
+        key(Key::Escape);
+        window
+            .global::<swag_ui::WidgetLogic>()
+            .on_today(|| date(2024, 3, 1));
+        window.invoke_show_date();
+        render("date-after-rollover");
+        assert_eq!(window.get_date_value(), date(2024, 3, 1));
+        window.invoke_choose_date(date(2024, 2, 29));
+        assert!(window.get_date_open());
+        key(Key::Escape);
+        window.hide().unwrap();
+    }
+
+    #[test]
     fn widgets_handle_pointer_keyboard_popups_and_themes() {
         use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
         use slint::platform::{Key, PointerEventButton, WindowAdapter, WindowEvent};

@@ -52,7 +52,11 @@ export component WidgetProbe inherits Window {
     out property <bool> popover-open: popover.open;
     out property <bool> date-open: date.open;
     out property <bool> time-open: time.open;
-    out property <SwagDate> date-value: date.value;
+    in-out property <SwagDate> date-value <=> date.value;
+    in-out property <SwagDate> date-minimum: { year: 2024, month: 1, day: 1 };
+    in-out property <SwagDate> date-maximum: { year: 2024, month: 12, day: 31 };
+    in-out property <bool> date-highlight-today: false;
+    in-out property <bool> date-disable-past: false;
     out property <SwagTime> time-value: time.value;
     in-out property <int> button-clicks: 0;
     in-out property <int> slider-edits: 0;
@@ -81,7 +85,7 @@ export component WidgetProbe inherits Window {
     slider := SwagSlider { x: 220px; y: 20px; width: 300px; value <=> root.slider-value; enabled: root.slider-enabled; edited => { root.slider-edits += 1; } accepted => { root.slider-accepts += 1; } }
     liquid := liquid-slider { x: 550px; y: 20px; width: 300px; step: 0; value <=> root.liquid-value; }
     number := SwagNumberInput { x: 20px; y: 100px; width: 180px; minimum: -10; maximum: 10; step: 0.5; decimals: 1; value <=> root.number-value; }
-    date := SwagDatePicker { x: 220px; y: 100px; width: 200px; value: { year: 2024, month: 2, day: 28 }; minimum: { year: 2024, month: 1, day: 1 }; maximum: { year: 2024, month: 12, day: 31 }; }
+    date := SwagDatePicker { x: 220px; y: 100px; width: 200px; value: { year: 2024, month: 2, day: 28 }; minimum: root.date-minimum; maximum: root.date-maximum; highlight-today: root.date-highlight-today; disable-past: root.date-disable-past; }
     time := SwagTimePicker { x: 450px; y: 100px; width: 180px; value: { hour: 10, minute: 30 }; minute-step: 1; }
     chip := SwagChip { x: 20px; y: 176px; text: "Design"; dismissible: true; dismissed => { root.chip-dismissals += 1; } }
     HorizontalLayout { x: 300px; y: 176px; width: 550px; height: 32px; alignment: start; spacing: 10px; SwagBadge { text: "Draft"; } SwagBadge { text: "12"; kind: info; } SwagBadge { text: "Online"; kind: success; } SwagBadge { text: "Pending"; kind: warning; } SwagBadge { text: "Error"; kind: danger; } }

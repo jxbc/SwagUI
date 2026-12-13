@@ -237,6 +237,15 @@ fn generate_component_help(output: &std::path::Path) {
                 "label",
                 "enabled",
             ],
+            "SwagDatePicker" => &[
+                "value",
+                "minimum",
+                "maximum",
+                "highlight-today",
+                "disable-past",
+                "enabled",
+                "size",
+            ],
             "SwagMultiSelect" => &[
                 "options",
                 "selected-indices",
