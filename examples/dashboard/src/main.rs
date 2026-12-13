@@ -24,8 +24,20 @@ struct Site {
 #[derive(Clone, Serialize, Deserialize)]
 struct Funnel {
     name: String,
-    site: usize,
+    #[serde(default)]
+    site: Option<usize>,
+    #[serde(default)]
     steps: Vec<String>,
+    #[serde(default)]
+    nodes: Vec<FlowNode>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct FlowNode {
+    kind: i32,
+    source: String,
+    profile: String,
+    event: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -36,6 +48,14 @@ struct CloudConfig {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+struct ContentRecord {
+    id: u64,
+    kind: i32,
+    prompt: String,
+    body: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 struct CloudState {
     balance: f64,
     spent: f64,
@@ -43,6 +63,12 @@ struct CloudState {
     sites: Vec<Site>,
     funnels: Vec<Funnel>,
     configs: Vec<CloudConfig>,
+    #[serde(default)]
+    content: Vec<ContentRecord>,
+    #[serde(default)]
+    ai_reset_at: u64,
+    #[serde(default)]
+    ai_provider: i32,
 }
 
 impl CloudState {
@@ -66,6 +92,9 @@ impl CloudState {
                 .collect(),
             funnels: Vec::new(),
             configs: Vec::new(),
+            content: Vec::new(),
+            ai_reset_at: 0,
+            ai_provider: 0,
         }
     }
 
@@ -97,6 +126,7 @@ impl CloudState {
         detail: &str,
         target: i32,
         body: &str,
+        editing: Option<usize>,
     ) -> Result<Self, String> {
         let name = name.trim();
         let detail = detail.trim();
@@ -119,17 +149,15 @@ impl CloudState {
                 {
                     return Err("Введите домен, например site.local".into());
                 }
-                if self
-                    .sites
-                    .iter()
-                    .any(|site| site.domain.eq_ignore_ascii_case(&domain))
-                {
+                if self.sites.iter().enumerate().any(|(index, site)| {
+                    Some(index) != editing && site.domain.eq_ignore_ascii_case(&domain)
+                }) {
                     return Err("Этот домен уже используется".into());
                 }
                 if target < 0 || target as usize >= self.servers.len() {
                     return Err("Выберите сервер".into());
                 }
-                next.sites.push(Site {
+                let site = Site {
                     name: name.into(),
                     domain,
                     server: target as usize,
@@ -138,35 +166,52 @@ impl CloudState {
                     } else {
                         body.into()
                     },
-                });
+                };
+                if let Some(index) = editing {
+                    let previous = next
+                        .sites
+                        .get(index)
+                        .ok_or("Сайт не найден")?
+                        .domain
+                        .clone();
+                    for funnel in &mut next.funnels {
+                        for node in &mut funnel.nodes {
+                            if node.source == "Cloud Engine" && node.profile == previous {
+                                node.profile = site.domain.clone();
+                            }
+                        }
+                        if !funnel.nodes.is_empty() {
+                            funnel.steps = funnel
+                                .nodes
+                                .iter()
+                                .map(|node| {
+                                    if node.kind == 0 {
+                                        format!("{} / {}", node.source, node.profile)
+                                    } else {
+                                        node.event.clone()
+                                    }
+                                })
+                                .collect();
+                        }
+                    }
+                    *next.sites.get_mut(index).ok_or("Сайт не найден")? = site;
+                } else {
+                    next.sites.push(site);
+                }
             }
             1 => {
                 if detail.is_empty() || detail.chars().any(char::is_whitespace) {
                     return Err("Введите адрес сервера".into());
                 }
-                next.servers.push(Server {
+                let server = Server {
                     name: name.into(),
                     address: detail.into(),
-                });
-            }
-            2 => {
-                if target < 0 || target as usize >= self.sites.len() {
-                    return Err("Выберите сайт".into());
+                };
+                if let Some(index) = editing {
+                    *next.servers.get_mut(index).ok_or("Сервер не найден")? = server;
+                } else {
+                    next.servers.push(server);
                 }
-                let steps: Vec<String> = body
-                    .lines()
-                    .map(str::trim)
-                    .filter(|line| !line.is_empty())
-                    .map(String::from)
-                    .collect();
-                if steps.is_empty() {
-                    return Err("Добавьте шаги, каждый с новой строки".into());
-                }
-                next.funnels.push(Funnel {
-                    name: name.into(),
-                    site: target as usize,
-                    steps,
-                });
             }
             3..=6 => {
                 if detail.is_empty() {
@@ -181,6 +226,170 @@ impl CloudState {
             _ => return Err("Неизвестный раздел".into()),
         }
         Ok(next)
+    }
+
+    fn with_content(&self, kind: i32, id: &str, prompt: &str, body: &str) -> Result<Self, String> {
+        if !(0..=4).contains(&kind) {
+            return Err("Выберите тип контента".into());
+        }
+        if prompt.trim().is_empty() && body.trim().is_empty() {
+            return Err("Введите запрос или текст".into());
+        }
+        let mut next = self.clone();
+        let id = if id.is_empty() {
+            self.content
+                .iter()
+                .map(|record| record.id)
+                .max()
+                .unwrap_or(0)
+                + 1
+        } else {
+            let id = id.parse::<u64>().map_err(|_| "Черновик не найден")?;
+            let index = next
+                .content
+                .iter()
+                .position(|record| record.id == id)
+                .ok_or("Черновик не найден")?;
+            next.content.remove(index);
+            id
+        };
+        next.content.push(ContentRecord {
+            id,
+            kind,
+            prompt: prompt.trim().into(),
+            body: body.into(),
+        });
+        Ok(next)
+    }
+
+    fn without_resource(&self, kind: i32, index: usize) -> Result<Self, String> {
+        let mut next = self.clone();
+        match kind {
+            0 if index < next.sites.len() => {
+                let domain = next.sites[index].domain.clone();
+                next.sites.remove(index);
+                next.funnels.retain(|funnel| {
+                    funnel.site != Some(index)
+                        && !funnel
+                            .nodes
+                            .iter()
+                            .any(|node| node.source == "Cloud Engine" && node.profile == domain)
+                });
+                for funnel in &mut next.funnels {
+                    if let Some(site) = &mut funnel.site {
+                        if *site > index {
+                            *site -= 1;
+                        }
+                    }
+                }
+            }
+            1 if index < next.servers.len() => {
+                if next.sites.iter().any(|site| site.server == index) {
+                    return Err("Сначала перенесите сайты на другой сервер".into());
+                }
+                next.servers.remove(index);
+                for site in &mut next.sites {
+                    if site.server > index {
+                        site.server -= 1;
+                    }
+                }
+            }
+            _ => return Err("Запись не найдена".into()),
+        }
+        Ok(next)
+    }
+
+    fn with_funnel(&self, name: &str, draft: &VecModel<FunnelNode>) -> Result<Self, String> {
+        if name.trim().is_empty() {
+            return Err("Введите название".into());
+        }
+        let mut nodes = Vec::new();
+        let sources = ["Facebook", "TikTok", "Telegram", "Cloud Engine"];
+        for (index, node) in draft.iter().enumerate() {
+            if node.kind == 0 {
+                let Some(source) = sources.get(node.source as usize) else {
+                    return Err(format!("Выберите источник шага {}", index + 1));
+                };
+                let Some(profile) = node.profiles.row_data(node.profile as usize) else {
+                    return Err(format!("Выберите профиль шага {}", index + 1));
+                };
+                nodes.push(FlowNode {
+                    kind: 0,
+                    source: source.to_string(),
+                    profile: profile.to_string(),
+                    event: String::new(),
+                });
+            } else {
+                let Some(event) = node.events.row_data(node.event as usize) else {
+                    return Err(format!("Выберите ивент шага {}", index + 1));
+                };
+                nodes.push(FlowNode {
+                    kind: 1,
+                    source: String::new(),
+                    profile: String::new(),
+                    event: event.to_string(),
+                });
+            }
+        }
+        if nodes.first().is_none_or(|node| node.kind != 0) {
+            return Err("Добавьте первый источник".into());
+        }
+        let mut next = self.clone();
+        let steps = nodes
+            .iter()
+            .map(|node| {
+                if node.kind == 0 {
+                    format!("{} / {}", node.source, node.profile)
+                } else {
+                    node.event.clone()
+                }
+            })
+            .collect();
+        next.funnels.push(Funnel {
+            name: name.trim().into(),
+            site: None,
+            steps,
+            nodes,
+        });
+        Ok(next)
+    }
+}
+
+fn new_funnel_node(kind: i32) -> FunnelNode {
+    FunnelNode {
+        kind,
+        source: -1,
+        profile: -1,
+        event: -1,
+        profiles: ModelRc::default(),
+        events: ModelRc::default(),
+    }
+}
+
+fn refresh_funnel_events(draft: &VecModel<FunnelNode>) {
+    let mut source = -1;
+    for index in 0..draft.row_count() {
+        let Some(mut node) = draft.row_data(index) else {
+            continue;
+        };
+        if node.kind == 0 {
+            source = node.source;
+            continue;
+        }
+        let selected = node.events.row_data(node.event as usize);
+        let options: Vec<&str> = match source {
+            0 => vec!["Подписка на страницу", "Переход по ссылке"],
+            1 => vec!["Подписка на профиль", "Просмотр видео", "Переход по ссылке"],
+            2 => vec!["Подписка на канал", "Запуск бота", "Переход по ссылке"],
+            3 => vec!["Отправка формы", "Покупка", "Переход по ссылке"],
+            _ => Vec::new(),
+        };
+        node.event = selected
+            .and_then(|value| options.iter().position(|option| *option == value.as_str()))
+            .map(|index| index as i32)
+            .unwrap_or(-1);
+        node.events = strings(options);
+        draft.set_row_data(index, node);
     }
 }
 
@@ -212,6 +421,39 @@ struct Dashboard {
 }
 
 impl Dashboard {
+    fn update_ai_limit(&mut self, window: &AppWindow, now: u64) -> Result<(), String> {
+        let period = 5 * 60 * 60;
+        if self.cloud.ai_reset_at == 0 || now >= self.cloud.ai_reset_at {
+            let mut next = self.cloud.clone();
+            next.ai_reset_at = if next.ai_reset_at == 0 {
+                now + period
+            } else {
+                next.ai_reset_at + ((now - next.ai_reset_at) / period + 1) * period
+            };
+            self.commit_cloud(next)?;
+        }
+        let remaining = self.cloud.ai_reset_at.saturating_sub(now);
+        window.set_ai_limit_remaining(remaining as f32);
+        window.set_ai_limit_label(
+            format!(
+                "{}:{:02}:{:02}",
+                remaining / 3600,
+                remaining / 60 % 60,
+                remaining % 60
+            )
+            .into(),
+        );
+        window.set_ai_provider(self.cloud.ai_provider.clamp(0, 1));
+        Ok(())
+    }
+
+    fn commit_cloud(&mut self, next: CloudState) -> Result<(), String> {
+        next.save(&self.storage)
+            .map_err(|_| "Не удалось сохранить данные".to_string())?;
+        self.cloud = next;
+        Ok(())
+    }
+
     fn demo() -> Self {
         Self {
             links: [
@@ -392,6 +634,42 @@ impl Dashboard {
 
     fn refresh_cloud(&self, window: &AppWindow) {
         let cloud = &self.cloud;
+        let content_modes = ["Видео", "Текст", "Сценарии", "Изображения", "Чат с ИИ"];
+        window.set_content_history(
+            Rc::new(VecModel::from(
+                cloud
+                    .content
+                    .iter()
+                    .rev()
+                    .map(|record| swag_ui::SwagListItem {
+                        id: record.id.to_string().into(),
+                        title: (if record.prompt.is_empty() {
+                            &record.body
+                        } else {
+                            &record.prompt
+                        })
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .chars()
+                        .take(100)
+                        .collect::<String>()
+                        .into(),
+                        description: content_modes
+                            .get(record.kind as usize)
+                            .unwrap_or(&"Контент")
+                            .to_string()
+                            .into(),
+                        meta: "Черновик".into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+            ))
+            .into(),
+        );
+        if window.get_page() == 8 {
+            return;
+        }
         window.set_balance(money(cloud.balance).into());
         window.set_spent(money(cloud.spent).into());
         window.set_server_count(cloud.servers.len().to_string().into());
@@ -458,21 +736,11 @@ impl Dashboard {
                 "Нет сайтов",
             ),
             2 => (
-                vec!["Воронка", "Сайт", "Шаги"],
+                vec!["Воронка", "Маршрут"],
                 cloud
                     .funnels
                     .iter()
-                    .map(|funnel| {
-                        vec![
-                            funnel.name.clone(),
-                            cloud
-                                .sites
-                                .get(funnel.site)
-                                .map(|site| site.name.clone())
-                                .unwrap_or_default(),
-                            funnel.steps.join(" → "),
-                        ]
-                    })
+                    .map(|funnel| vec![funnel.name.clone(), funnel.steps.join(" → ")])
                     .collect(),
                 "Нет воронок",
             ),
@@ -551,6 +819,170 @@ fn setup(window: &AppWindow, storage: PathBuf) -> Result<(), Box<dyn std::error:
     dashboard.storage = storage;
     let state = Rc::new(RefCell::new(dashboard));
     let weak = window.as_weak();
+    let limit_state = state.clone();
+    window.on_tick_ai_limit(move || {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        if window.get_platform_index() != 3 || window.get_page() != 8 {
+            return;
+        }
+        if let Err(error) = limit_state
+            .borrow_mut()
+            .update_ai_limit(&window, unix_seconds())
+        {
+            window.set_content_error(error.into());
+        }
+    });
+    let weak = window.as_weak();
+    let provider_state = state.clone();
+    window.on_set_ai_provider(move |provider| {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        if !(0..=1).contains(&provider) {
+            return;
+        }
+        let mut state = provider_state.borrow_mut();
+        let mut next = state.cloud.clone();
+        next.ai_provider = provider;
+        if state.commit_cloud(next).is_err() {
+            window.set_ai_provider(state.cloud.ai_provider.clamp(0, 1));
+            window.set_content_error("Не удалось сохранить выбор".into());
+        } else {
+            window.set_ai_provider(provider);
+            window.set_content_error("".into());
+        }
+    });
+    let weak = window.as_weak();
+    let content_state = state.clone();
+    window.on_save_content(move |kind, id, prompt, body| {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        if window.get_platform_index() != 3 {
+            return;
+        }
+        let next = content_state
+            .borrow()
+            .cloud
+            .with_content(kind, &id, &prompt, &body);
+        let result = next.and_then(|next| content_state.borrow_mut().commit_cloud(next));
+        window.set_content_error(
+            result
+                .as_ref()
+                .err()
+                .map(String::as_str)
+                .unwrap_or("")
+                .into(),
+        );
+        if result.is_ok() {
+            window.set_content_mode(-1);
+            window.set_content_id("".into());
+            window.set_content_prompt("".into());
+            window.set_content_body("".into());
+            content_state.borrow().refresh(&window);
+        }
+    });
+    let weak = window.as_weak();
+    let open_content_state = state.clone();
+    window.on_open_content(move |id| {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        let Ok(id) = id.parse::<u64>() else {
+            return;
+        };
+        let state = open_content_state.borrow();
+        let Some(record) = state
+            .cloud
+            .content
+            .iter()
+            .find(|record| record.id == id && (0..=4).contains(&record.kind))
+        else {
+            return;
+        };
+        window.set_content_mode(record.kind);
+        window.set_content_id(record.id.to_string().into());
+        window.set_content_prompt(record.prompt.clone().into());
+        window.set_content_body(record.body.clone().into());
+        window.set_content_error("".into());
+    });
+    let draft = Rc::new(VecModel::from(vec![new_funnel_node(0)]));
+    window.set_funnel_nodes(draft.clone().into());
+    let reset_draft = draft.clone();
+    window.on_reset_funnel(move || {
+        while reset_draft.row_count() > 0 {
+            reset_draft.remove(reset_draft.row_count() - 1);
+        }
+        reset_draft.push(new_funnel_node(0));
+    });
+    let add_draft = draft.clone();
+    window.on_add_funnel_node(move |after, kind| {
+        if after < 0 || after as usize >= add_draft.row_count() || !(0..=1).contains(&kind) {
+            return;
+        }
+        add_draft.insert(after as usize + 1, new_funnel_node(kind));
+        refresh_funnel_events(&add_draft);
+    });
+    let remove_draft = draft.clone();
+    window.on_remove_funnel_node(move |index| {
+        if index > 0 && (index as usize) < remove_draft.row_count() {
+            remove_draft.remove(index as usize);
+            refresh_funnel_events(&remove_draft);
+        }
+    });
+    let source_draft = draft.clone();
+    let source_state = state.clone();
+    window.on_set_node_source(move |index, source| {
+        let Some(mut node) = source_draft.row_data(index as usize) else {
+            return;
+        };
+        if node.kind != 0 || !(0..=3).contains(&source) {
+            return;
+        }
+        node.source = source;
+        node.profile = -1;
+        node.profiles = if source == 3 {
+            strings(
+                source_state
+                    .borrow()
+                    .cloud
+                    .sites
+                    .iter()
+                    .map(|site| site.domain.clone()),
+            )
+        } else {
+            strings([match source {
+                0 => "facebook-01",
+                1 => "tiktok-01",
+                _ => "telegram-01",
+            }])
+        };
+        source_draft.set_row_data(index as usize, node);
+        refresh_funnel_events(&source_draft);
+    });
+    let profile_draft = draft.clone();
+    window.on_set_node_profile(move |index, profile| {
+        let Some(mut node) = profile_draft.row_data(index as usize) else {
+            return;
+        };
+        if profile >= 0 && (profile as usize) < node.profiles.row_count() {
+            node.profile = profile;
+            profile_draft.set_row_data(index as usize, node);
+        }
+    });
+    let event_draft = draft.clone();
+    window.on_set_node_event(move |index, event| {
+        let Some(mut node) = event_draft.row_data(index as usize) else {
+            return;
+        };
+        if event >= 0 && (event as usize) < node.events.row_count() {
+            node.event = event;
+            event_draft.set_row_data(index as usize, node);
+        }
+    });
+    let weak = window.as_weak();
     let cloud_state = state.clone();
     window.on_create_cloud(move |kind, name, detail, target, body| {
         let Some(window) = weak.upgrade() else {
@@ -560,10 +992,25 @@ fn setup(window: &AppWindow, storage: PathBuf) -> Result<(), Box<dyn std::error:
             window.set_resource_error("Выберите Cloud Engine".into());
             return;
         }
-        let result = cloud_state
-            .borrow()
-            .cloud
-            .with_resource(kind, &name, &detail, target, &body);
+        let editing = if window.get_editing_id().is_empty() {
+            None
+        } else {
+            match window.get_editing_id().parse() {
+                Ok(index) => Some(index),
+                Err(_) => {
+                    window.set_resource_error("Запись не найдена".into());
+                    return;
+                }
+            }
+        };
+        let result = if kind == 2 {
+            cloud_state.borrow().cloud.with_funnel(&name, &draft)
+        } else {
+            cloud_state
+                .borrow()
+                .cloud
+                .with_resource(kind, &name, &detail, target, &body, editing)
+        };
         let next = match result {
             Ok(next) => next,
             Err(error) => {
@@ -571,12 +1018,12 @@ fn setup(window: &AppWindow, storage: PathBuf) -> Result<(), Box<dyn std::error:
                 return;
             }
         };
-        if next.save(&cloud_state.borrow().storage).is_err() {
-            window.set_resource_error("Не удалось сохранить данные".into());
+        if let Err(error) = cloud_state.borrow_mut().commit_cloud(next) {
+            window.set_resource_error(error.into());
             return;
         }
-        cloud_state.borrow_mut().cloud = next;
         window.set_resource_error("".into());
+        window.set_editing_id("".into());
         if kind == 0 || kind == 1 {
             window.set_infrastructure_tab(if kind == 0 { 1 } else { 0 });
             window.set_page(1);
@@ -585,6 +1032,147 @@ fn setup(window: &AppWindow, storage: PathBuf) -> Result<(), Box<dyn std::error:
         }
         window.set_query("".into());
         cloud_state.borrow().refresh(&window);
+        window.invoke_close_cloud_editor();
+    });
+    let weak = window.as_weak();
+    let inspect_state = state.clone();
+    window.on_inspect_resource(move |kind, id| {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        let Ok(index) = id.parse::<usize>() else {
+            return;
+        };
+        let state = inspect_state.borrow();
+        window.set_server_in_use(
+            kind == 1 && state.cloud.sites.iter().any(|site| site.server == index),
+        );
+        let message = if kind == 0 {
+            let Some(site) = state.cloud.sites.get(index) else {
+                return;
+            };
+            let count = state
+                .cloud
+                .funnels
+                .iter()
+                .filter(|funnel| {
+                    funnel.site == Some(index)
+                        || funnel.nodes.iter().any(|node| {
+                            node.source == "Cloud Engine" && node.profile == site.domain
+                        })
+                })
+                .count();
+            if count > 0 {
+                format!("{}\nБудут удалены связанные воронки: {count}.", site.name)
+            } else {
+                site.name.clone()
+            }
+        } else {
+            let Some(server) = state.cloud.servers.get(index) else {
+                return;
+            };
+            server.name.clone()
+        };
+        window.set_delete_message(message.into());
+    });
+    let weak = window.as_weak();
+    let action_state = state.clone();
+    window.on_resource_action(move |kind, id, action| {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        if window.get_platform_index() != 3 {
+            return;
+        }
+        let Ok(index) = id.parse::<usize>() else {
+            return;
+        };
+        let next = {
+            let state = action_state.borrow();
+            if action == "edit" {
+                let (name, detail, target, body) = if kind == 0 {
+                    let Some(site) = state.cloud.sites.get(index) else {
+                        return;
+                    };
+                    (
+                        site.name.clone(),
+                        site.domain.clone(),
+                        site.server as i32,
+                        site.html.clone(),
+                    )
+                } else {
+                    let Some(server) = state.cloud.servers.get(index) else {
+                        return;
+                    };
+                    (
+                        server.name.clone(),
+                        server.address.clone(),
+                        0,
+                        String::new(),
+                    )
+                };
+                window.set_resource_kind(kind);
+                window.set_editing_id(id);
+                window.set_resource_name(name.into());
+                window.set_resource_detail(detail.into());
+                window.set_resource_target(target);
+                window.set_resource_body(body.into());
+                window.set_resource_error("".into());
+                window.invoke_open_cloud_editor();
+                return;
+            } else if action == "duplicate" && kind == 0 {
+                let Some(site) = state.cloud.sites.get(index) else {
+                    return;
+                };
+                let (host, suffix) = site
+                    .domain
+                    .split_once('.')
+                    .unwrap_or((&site.domain, "local"));
+                let mut number = 1;
+                let domain = loop {
+                    let number_text = if number == 1 {
+                        String::new()
+                    } else {
+                        number.to_string()
+                    };
+                    let candidate = format!("{host}-copy{number_text}.{suffix}");
+                    if !state
+                        .cloud
+                        .sites
+                        .iter()
+                        .any(|site| site.domain == candidate)
+                    {
+                        break candidate;
+                    }
+                    number += 1;
+                };
+                state.cloud.with_resource(
+                    0,
+                    &format!("{} (копия)", site.name),
+                    &domain,
+                    site.server as i32,
+                    &site.html,
+                    None,
+                )
+            } else if action == "delete" {
+                state.cloud.without_resource(kind, index)
+            } else {
+                Err("Неизвестное действие".into())
+            }
+        };
+        let result = next.and_then(|next| action_state.borrow_mut().commit_cloud(next));
+        window.set_resource_error(
+            result
+                .as_ref()
+                .err()
+                .map(String::as_str)
+                .unwrap_or("")
+                .into(),
+        );
+        if result.is_ok() {
+            window.set_selected_site("".into());
+            action_state.borrow().refresh(&window);
+        }
     });
     let weak = window.as_weak();
     let preview_state = state.clone();
@@ -628,7 +1216,13 @@ fn setup(window: &AppWindow, storage: PathBuf) -> Result<(), Box<dyn std::error:
     let refresh_state = state.clone();
     window.on_refresh(move || {
         if let Some(window) = weak.upgrade() {
-            refresh_state.borrow().refresh(&window);
+            let mut state = refresh_state.borrow_mut();
+            if window.get_platform_index() == 3 && window.get_page() == 8 {
+                if let Err(error) = state.update_ai_limit(&window, unix_seconds()) {
+                    window.set_content_error(error.into());
+                }
+            }
+            state.refresh(&window);
         }
     });
     let weak = window.as_weak();
@@ -649,6 +1243,13 @@ fn setup(window: &AppWindow, storage: PathBuf) -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
+fn unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = AppWindow::new()?;
     let storage = std::env::var_os("LOCALAPPDATA")
@@ -665,8 +1266,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use std::cell::Cell;
+    use std::time::Duration;
 
-    struct TestPlatform(Rc<MinimalSoftwareWindow>);
+    struct TestPlatform(Rc<MinimalSoftwareWindow>, Rc<Cell<Duration>>);
 
     impl slint::platform::Platform for TestPlatform {
         fn create_window_adapter(
@@ -674,12 +1277,18 @@ mod tests {
         ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
             Ok(self.0.clone())
         }
+
+        fn duration_since_start(&self) -> Duration {
+            self.1.get()
+        }
     }
 
     #[test]
     fn dashboard_and_cloud_workflows_render_in_both_themes() {
         let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-        slint::platform::set_platform(Box::new(TestPlatform(adapter.clone()))).unwrap();
+        let time = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(TestPlatform(adapter.clone(), time.clone())))
+            .unwrap();
         let window = AppWindow::new().unwrap();
         let storage = std::env::temp_dir().join(format!(
             "swag-dashboard-test-{}-{}",
@@ -742,6 +1351,28 @@ mod tests {
         assert_eq!(window.get_server_count(), "4");
         window.invoke_create_cloud(2, "Test funnel".into(), "".into(), 2, "".into());
         assert!(!window.get_resource_error().is_empty());
+        window.invoke_set_node_source(0, 1);
+        window.invoke_set_node_profile(0, 0);
+        window.invoke_add_funnel_node(0, 0);
+        window.invoke_set_node_source(1, 2);
+        window.invoke_set_node_profile(1, 0);
+        window.invoke_add_funnel_node(1, 1);
+        window.invoke_set_node_event(2, 0);
+        assert_eq!(
+            window
+                .get_funnel_nodes()
+                .row_data(2)
+                .unwrap()
+                .events
+                .row_data(0)
+                .unwrap(),
+            "Подписка на канал"
+        );
+        window.invoke_set_node_source(1, 1);
+        assert_eq!(window.get_funnel_nodes().row_data(2).unwrap().event, -1);
+        window.invoke_set_node_source(1, 2);
+        window.invoke_set_node_profile(1, 0);
+        window.invoke_set_node_event(2, 0);
         window.invoke_create_cloud(
             2,
             "Test funnel".into(),
@@ -772,6 +1403,123 @@ mod tests {
         assert_eq!(saved.servers.len(), 4);
         assert_eq!(saved.funnels[0].steps.len(), 3);
         assert_eq!(saved.configs.len(), 4);
+        assert_eq!(saved.funnels[0].nodes[0].source, "TikTok");
+        assert_eq!(saved.funnels[0].nodes[1].source, "Telegram");
+        assert_eq!(saved.funnels[0].nodes[2].event, "Подписка на канал");
+        window.invoke_reset_funnel();
+        window.invoke_set_node_source(0, 3);
+        window.invoke_set_node_profile(0, 2);
+        window.invoke_add_funnel_node(0, 1);
+        window.invoke_set_node_event(1, 0);
+        window.invoke_create_cloud(2, "Site funnel".into(), "".into(), 0, "".into());
+        assert!(window.get_resource_error().is_empty());
+        window.invoke_inspect_resource(1, "0".into());
+        assert!(window.get_server_in_use());
+        window.invoke_resource_action(1, "0".into(), "delete".into());
+        assert!(!window.get_resource_error().is_empty());
+        assert_eq!(window.get_server_count(), "4");
+        window.invoke_resource_action(0, "2".into(), "edit".into());
+        assert_eq!(window.get_resource_name(), "Test");
+        assert_eq!(window.get_resource_detail(), "test.local");
+        window.invoke_create_cloud(
+            0,
+            "Edited site".into(),
+            "edited.local".into(),
+            1,
+            "<h1>Edited</h1>".into(),
+        );
+        assert!(window.get_resource_error().is_empty());
+        assert_eq!(window.get_site_count(), "3");
+        for count in ["4", "5"] {
+            window.invoke_resource_action(0, "2".into(), "duplicate".into());
+            assert!(window.get_resource_error().is_empty());
+            assert_eq!(window.get_site_count(), count);
+        }
+        window.invoke_inspect_resource(0, "2".into());
+        assert!(window.get_delete_message().contains("воронки: 1"));
+        window.invoke_resource_action(0, "2".into(), "delete".into());
+        assert!(window.get_resource_error().is_empty());
+        assert_eq!(window.get_site_count(), "4");
+        window.invoke_resource_action(1, "2".into(), "edit".into());
+        window.invoke_create_cloud(1, "Edited server".into(), "new.local".into(), 0, "".into());
+        assert!(window.get_resource_error().is_empty());
+        assert_eq!(window.get_server_count(), "4");
+        window.invoke_resource_action(1, "2".into(), "delete".into());
+        assert!(window.get_resource_error().is_empty());
+        assert_eq!(window.get_server_count(), "3");
+        let saved = CloudState::load(&storage).unwrap();
+        assert_eq!(saved.sites.len(), 4);
+        assert_eq!(saved.funnels.len(), 1);
+        assert_eq!(saved.funnels[0].nodes[0].source, "TikTok");
+        assert_eq!(saved.sites[2].domain, "edited-copy.local");
+        assert_eq!(saved.sites[3].domain, "edited-copy2.local");
+        assert!(
+            saved
+                .sites
+                .iter()
+                .all(|site| site.server < saved.servers.len())
+        );
+        window.set_page(8);
+        window.invoke_refresh();
+        assert_eq!(window.get_content_history().row_count(), 0);
+        let reset_at = CloudState::load(&storage).unwrap().ai_reset_at;
+        assert!(reset_at > unix_seconds());
+        window.invoke_set_ai_provider(1);
+        let ai_settings = CloudState::load(&storage).unwrap();
+        assert_eq!(ai_settings.ai_provider, 1);
+        assert_eq!(ai_settings.ai_reset_at, reset_at);
+        window.invoke_set_ai_provider(2);
+        assert_eq!(window.get_ai_provider(), 1);
+        let mut limit_probe = Dashboard::demo();
+        limit_probe.storage = storage.join("limit-probe");
+        limit_probe.update_ai_limit(&window, 1000).unwrap();
+        assert_eq!(window.get_ai_limit_remaining(), 18000.0);
+        assert_eq!(window.get_ai_limit_label(), "5:00:00");
+        limit_probe.update_ai_limit(&window, 1540).unwrap();
+        assert_eq!(window.get_ai_limit_remaining(), 17460.0);
+        assert_eq!(window.get_ai_limit_label(), "4:51:00");
+        assert_eq!(
+            CloudState::load(&limit_probe.storage).unwrap().ai_reset_at,
+            19000
+        );
+        limit_probe.update_ai_limit(&window, 19000).unwrap();
+        assert_eq!(window.get_ai_limit_remaining(), 18000.0);
+        assert_eq!(limit_probe.cloud.ai_reset_at, 37000);
+        limit_probe.update_ai_limit(&window, 199500).unwrap();
+        assert_eq!(window.get_ai_limit_remaining(), 17500.0);
+        window.invoke_tick_ai_limit();
+        assert_eq!(window.get_ai_provider(), 1);
+        window.invoke_save_content(0, "".into(), "".into(), "".into());
+        assert!(!window.get_content_error().is_empty());
+        for kind in 0..=4 {
+            window.invoke_save_content(
+                kind,
+                "".into(),
+                format!("Request {kind}").into(),
+                "".into(),
+            );
+            assert!(window.get_content_error().is_empty());
+        }
+        assert_eq!(window.get_content_history().row_count(), 5);
+        window.invoke_open_content("2".into());
+        assert_eq!(window.get_content_mode(), 1);
+        assert_eq!(window.get_content_prompt(), "Request 1");
+        window.invoke_save_content(1, "2".into(), "Edited request".into(), "Saved text".into());
+        assert_eq!(window.get_content_history().row_count(), 5);
+        assert_eq!(window.get_content_history().row_data(0).unwrap().id, "2");
+        let saved = CloudState::load(&storage).unwrap();
+        assert_eq!(saved.content.len(), 5);
+        assert_eq!(saved.content.last().unwrap().body, "Saved text");
+        let mut legacy = serde_json::to_value(&saved).unwrap();
+        legacy.as_object_mut().unwrap().remove("content");
+        legacy.as_object_mut().unwrap().remove("ai_reset_at");
+        legacy.as_object_mut().unwrap().remove("ai_provider");
+        assert!(
+            serde_json::from_value::<CloudState>(legacy)
+                .unwrap()
+                .content
+                .is_empty()
+        );
         for (width, height) in [(1240, 820), (880, 680)] {
             adapter.set_size(slint::PhysicalSize::new(width, height));
             for platform in [0, 3] {
@@ -788,6 +1536,46 @@ mod tests {
                         }));
                         assert!(buffer.windows(2).any(|pixels| pixels[0] != pixels[1]));
                     }
+                }
+            }
+        }
+        window.set_platform_index(3);
+        window.set_page(8);
+        window.invoke_refresh();
+        adapter.set_size(slint::PhysicalSize::new(1240, 820));
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1240 * 820];
+        for milliseconds in [0, 650, 1500, 2800, 3400] {
+            time.set(Duration::from_millis(milliseconds));
+            for _ in 0..3 {
+                slint::platform::update_timers_and_animations();
+                window.window().request_redraw();
+                adapter.draw_if_needed(|renderer| {
+                    renderer.render(&mut pixels, 1240);
+                });
+            }
+            if milliseconds == 650 {
+                assert!(
+                    window.get_studio_intro_progress() > 0.1
+                        && window.get_studio_intro_progress() < 0.5
+                );
+            }
+            if milliseconds >= 2800 {
+                assert!((window.get_studio_intro_progress() - 1.0).abs() < 0.01);
+            }
+        }
+        for (width, height) in [(1240, 820), (880, 680)] {
+            adapter.set_size(slint::PhysicalSize::new(width, height));
+            for mode in -1..=4 {
+                window.set_content_mode(mode);
+                for light in [true, false] {
+                    window.global::<swag_ui::SwagTheme>().set_light(light);
+                    let mut pixels =
+                        vec![slint::Rgb8Pixel::default(); width as usize * height as usize];
+                    window.window().request_redraw();
+                    assert!(adapter.draw_if_needed(|renderer| {
+                        renderer.render(&mut pixels, width as usize);
+                    }));
+                    assert!(pixels.windows(2).any(|pair| pair[0] != pair[1]));
                 }
             }
         }

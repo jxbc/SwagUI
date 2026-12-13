@@ -3,11 +3,18 @@
 [SwagUI](../../../README.md)
 
 
-`SwagModal` displays a dialog with a title, an optional message, and actions over a dimmed backdrop.
+`SwagModal` slides up from the bottom edge without a border. It displays a title, an optional message, and actions over a dimmed backdrop.
 
 | Property | Type | Default |
 | --- | --- | --- |
 | `open` | `bool`, read/write | `false` |
+| `bottom` | `bool` | `true`; slide from the bottom when enabled |
+| `flush` | `bool` | `true`; attach to the edge without a border or corner radius |
+| `animated` | `bool` | `true` |
+| `panel-width` | `length` | Window width when flush, otherwise `460px` |
+| `actual-panel-width` | `length`, output | Width after fitting to the window |
+| `edge-gap` | `length` | `0px` when flush, otherwise `12px` |
+| `outline-color` | `color` | Theme border; 45% of its opacity when bottom |
 | `size` | `ButtonSize` | `regular` |
 | `title` | `string` | `""` |
 | `message` | `string` | `""` |
@@ -21,6 +28,17 @@
 - `confirmed()` — the user confirmed the action.
 - `closed()` — the modal closed for any reason.
 - `close()` — close the modal programmatically.
+
+```slint
+SwagModal { title: "Save changes?"; confirm-text: "Save"; }
+SwagModal { panel-width: 480px; title: "Save changes?"; confirm-text: "Save"; }
+SwagModal { flush: false; title: "Save changes?"; confirm-text: "Save"; }
+SwagModal { bottom: false; flush: false; title: "Save changes?"; confirm-text: "Save"; }
+```
+
+Height follows the title, message and actions. Long content scrolls within the available height. For custom content, use [SwagBottomSheet](../drawer/README.md).
+
+Set `panel-width` to limit the width. Bottom dialogs stay centered against the bottom edge and fit smaller windows.
 
 ```slint
 import { SwagTheme, SwagButton, SwagModal } from "@swagui";

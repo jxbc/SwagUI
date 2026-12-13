@@ -10,6 +10,8 @@
 | `text` | `string` | `""` | Label and accessible name |
 | `icon` | `image` | Empty image | Icon before the label |
 | `kind` | `ButtonKind` | `solid` | Visual style |
+| `jelly` | `bool` | `true` for kind `jelly`, otherwise `false` | Elastic surface with the selected kind's color |
+| `jelly-outline-strength` | `float` | `0.08` | Idle Jelly outline opacity |
 | `size` | `ButtonSize` | `regular` | `regular` or `small` |
 | `enabled` | `bool` | `true` | Whether the button can be activated |
 | `loading` | `bool` | `false` | Show a spinner and block activation |
@@ -23,6 +25,7 @@
 | `foreground` | `color` | From kind and enabled state | Label and icon color |
 | `icon-size` | `length` | From size and compact mode | Icon size |
 | `icon-spacing` | `length` | `9px`, small `6px` | Gap between icon and label |
+| `content-alignment` | `LayoutAlignment` | `center` | Align icon and text within the button |
 | `horizontal-padding` | `length` | From size and kind | Left and right padding |
 | `border-radius` | `length` | Half the height, `10px` for ghost | Corner radius |
 | `has-focus` | `bool`, output | — | Whether the button has focus |

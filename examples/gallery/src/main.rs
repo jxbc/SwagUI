@@ -577,6 +577,177 @@ mod tests {
     }
 
     #[test]
+    fn compact_controls_submenus_and_bottom_panels_follow_content() {
+        use slint::ComponentHandle;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{WindowAdapter, WindowEvent};
+        use std::{cell::Cell, rc::Rc, time::Duration};
+
+        struct TestPlatform {
+            adapter: Rc<MinimalSoftwareWindow>,
+            time: Rc<Cell<Duration>>,
+        }
+        impl slint::platform::Platform for TestPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.adapter.clone())
+            }
+            fn duration_since_start(&self) -> Duration {
+                self.time.get()
+            }
+        }
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let time = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(TestPlatform {
+            adapter: adapter.clone(),
+            time: time.clone(),
+        }))
+        .unwrap();
+        let window = event_probe::CompactProbe::new().unwrap();
+        adapter.set_size(slint::PhysicalSize::new(760, 620));
+        window.show().unwrap();
+        let render = |ms, name: &str| {
+            time.set(time.get() + Duration::from_millis(ms));
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(760, 620);
+            for _ in 0..3 {
+                slint::platform::update_timers_and_animations();
+                adapter.window().request_redraw();
+                adapter.draw_if_needed(|renderer| {
+                    renderer.render(pixels.make_mut_slice(), 760);
+                });
+            }
+            if !name.is_empty() {
+                if let Some(directory) = std::env::var_os("SWAG_UI_SNAPSHOT_DIR") {
+                    std::fs::create_dir_all(&directory).unwrap();
+                    image::save_buffer(
+                        std::path::PathBuf::from(directory).join(format!("compact-{name}.png")),
+                        pixels.as_bytes(),
+                        760,
+                        620,
+                        image::ColorType::Rgb8,
+                    )
+                    .unwrap();
+                }
+            }
+            pixels
+        };
+        render(0, "plain");
+        assert_eq!(window.get_select_height(), 36.0);
+        assert_eq!(window.get_input_height(), 36.0);
+        let expanded_height = window.get_menu_height();
+        window.invoke_choose(2, -1);
+        render(0, "");
+        render(280, "collapsed");
+        assert!(window.get_menu_height() < expanded_height - 90.0);
+        window.invoke_choose(2, -1);
+        render(0, "");
+        render(280, "");
+        window.invoke_choose(2, 1);
+        assert_eq!(window.get_selected_id(), "euroleague");
+        assert_eq!(window.get_selections(), 1);
+        window.invoke_choose(1, -1);
+        window.invoke_choose(2, 2);
+        window.invoke_choose(99, 0);
+        assert_eq!(window.get_selections(), 1);
+        window.set_controls_enabled(false);
+        window.invoke_choose(0, -1);
+        assert_eq!(window.get_selections(), 1);
+        window.set_controls_enabled(true);
+
+        for jelly in [false, true] {
+            window.set_jelly(jelly);
+            window.invoke_show_select();
+            render(0, "");
+            assert!(window.get_select_open());
+            window.window().dispatch_event(WindowEvent::KeyPressed {
+                text: slint::platform::Key::DownArrow.into(),
+            });
+            window.window().dispatch_event(WindowEvent::KeyPressed {
+                text: slint::platform::Key::Return.into(),
+            });
+            render(0, "");
+            assert!(!window.get_select_open());
+            assert_eq!(window.get_selected_index(), if jelly { 0 } else { 1 });
+        }
+        window.set_animated(false);
+        render(0, "jelly");
+        window.set_sheet_open(true);
+        render(0, "sheet");
+        let short_height = window.get_sheet_height();
+        assert!(
+            short_height > 150.0 && short_height < 300.0,
+            "{short_height}"
+        );
+        assert_eq!(window.get_sheet_y() + short_height, 608.0);
+        window.set_tall(true);
+        render(0, "tall-sheet");
+        assert!(window.get_sheet_height() > short_height);
+        assert!(window.get_sheet_height() <= 596.0);
+        window.set_tall(false);
+        window.set_flush(true);
+        render(0, "edge-sheet");
+        assert_eq!(window.get_sheet_y() + window.get_sheet_height(), 620.0);
+        assert_eq!(window.get_sheet_width(), 760.0);
+        window.set_sheet_panel_width(480.0);
+        render(0, "narrow-edge-sheet");
+        assert_eq!(window.get_sheet_width(), 480.0);
+        assert_eq!(window.get_sheet_y() + window.get_sheet_height(), 620.0);
+        window.set_sheet_panel_width(1000.0);
+        render(0, "");
+        assert_eq!(window.get_sheet_width(), 760.0);
+        window.set_sheet_panel_width(760.0);
+        window.window().dispatch_event(WindowEvent::KeyPressed {
+            text: slint::platform::Key::Escape.into(),
+        });
+        assert!(!window.get_sheet_open());
+        window.set_flush(false);
+        window.set_animated(true);
+        window.set_sheet_open(true);
+        render(0, "");
+        render(100, "sheet-motion");
+        assert!(window.get_sheet_y() > 620.0 - window.get_sheet_height() - 12.0);
+        render(300, "");
+        assert_eq!(window.get_sheet_y() + window.get_sheet_height(), 608.0);
+        window.set_sheet_open(false);
+        render(0, "");
+        render(400, "");
+        window.set_animated(false);
+        window.set_modal_open(true);
+        render(0, "bottom-modal");
+        assert_eq!(window.get_modal_width(), 460.0);
+        window.set_flush(true);
+        window.set_modal_panel_width(480.0);
+        render(0, "narrow-edge-modal");
+        assert_eq!(window.get_modal_width(), 480.0);
+        window.set_modal_panel_width(1000.0);
+        render(0, "");
+        assert_eq!(window.get_modal_width(), 760.0);
+        window.window().dispatch_event(WindowEvent::KeyPressed {
+            text: slint::platform::Key::Escape.into(),
+        });
+        assert!(!window.get_modal_open());
+
+        window.window().dispatch_event(WindowEvent::PointerExited);
+        let idle = render(0, "");
+        for x in [44.0, 176.0] {
+            window.window().dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x, 98.0),
+            });
+            let hovered = render(0, "bright-hover");
+            for (px, py) in [(x as usize, 98usize), (x as usize + 5, 102usize)] {
+                let before = idle.as_slice()[py * 760 + px];
+                let after = hovered.as_slice()[py * 760 + px];
+                assert!(
+                    after.r.saturating_add(2) >= before.r
+                        && after.g.saturating_add(2) >= before.g
+                        && after.b.saturating_add(2) >= before.b,
+                    "Hover darkened the surface: {before:?} -> {after:?}"
+                );
+            }
+        }
+        window.hide().unwrap();
+    }
+
+    #[test]
     fn jelly_controls_preserve_input_dragging_and_settle_after_release() {
         use slint::ComponentHandle;
         use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};

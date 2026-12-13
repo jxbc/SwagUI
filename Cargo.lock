@@ -4119,7 +4119,7 @@ dependencies = [
 
 [[package]]
 name = "swag-ui"
-version = "1.4.4"
+version = "1.4.5"
 dependencies = [
  "chrono",
  "i-slint-core",
@@ -4142,7 +4142,7 @@ dependencies = [
 
 [[package]]
 name = "swag-ui-gallery"
-version = "1.4.4"
+version = "1.4.5"
 dependencies = [
  "i-slint-core",
  "image",
@@ -4153,7 +4153,7 @@ dependencies = [
 
 [[package]]
 name = "swag-ui-quickstart"
-version = "1.4.4"
+version = "1.4.5"
 dependencies = [
  "slint",
  "slint-build",

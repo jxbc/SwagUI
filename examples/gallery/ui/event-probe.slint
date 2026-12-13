@@ -1,5 +1,65 @@
-import { PerformanceMode, SwagTabs, SwagSelect, SwagMultiSelect, SwagMaskedInput, SwagKeyCodeInput, SwagNumberInput, SwagSlider, SwagDatePicker, SwagTimePicker, SwagChart, SwagChartSeries, ChartKind, SwagCheckBox, jelly-switcher, liquid-switcher, jelly-tabs, SwagConfig, SwagLazy, SwagRow, SwagSpinner, MynaIcons, SwagTheme, SwagButton, SwagInput, Animate, SwagEvents, SwagPointer, SwagSelection } from "@swagui";
+import { SwagSideMenu, SwagBottomSheet, SwagModal, PerformanceMode, SwagTabs, SwagSelect, SwagMultiSelect, SwagMaskedInput, SwagKeyCodeInput, SwagNumberInput, SwagSlider, SwagDatePicker, SwagTimePicker, SwagChart, SwagChartSeries, ChartKind, SwagCheckBox, jelly-switcher, liquid-switcher, jelly-tabs, SwagConfig, SwagLazy, SwagRow, SwagSpinner, MynaIcons, SwagTheme, SwagButton, SwagInput, Animate, SwagEvents, SwagPointer, SwagSelection } from "@swagui";
 import { ScrollView, ListView } from "std-widgets.slint";
+
+export component CompactProbe inherits Window {
+    title: "Compact controls";
+    width: 760px; height: 620px;
+    background: SwagTheme.background;
+    in-out property <bool> jelly: false;
+    in-out property <bool> controls-enabled: true;
+    in-out property <bool> animated: true;
+    in-out property <bool> sheet-open <=> sheet.open;
+    in-out property <bool> modal-open <=> modal.open;
+    in-out property <bool> flush: false;
+    in-out property <bool> tall: false;
+    in-out property <length> sheet-panel-width: root.width;
+    in-out property <length> modal-panel-width: root.flush ? root.width : 460px;
+    out property <length> sheet-height: sheet.panel-height;
+    out property <length> sheet-y: sheet.panel-y;
+    out property <length> sheet-width: sheet.actual-panel-width;
+    out property <length> modal-width: modal.actual-panel-width;
+    out property <length> select-height: select.height;
+    out property <length> input-height: editor.height;
+    out property <length> menu-height: navigation.height;
+    out property <string> selected-id: navigation.current-id;
+    out property <string> expanded-id: navigation.expanded-id;
+    out property <bool> select-open: select.open;
+    out property <int> selected-index: select.current-index;
+    out property <string> text: editor.text;
+    in-out property <int> selections;
+    public function choose(group: int, child: int) { navigation.choose(group, child); }
+    public function show-select() { select.show(); }
+    public function close-select() { select.close(); }
+
+    select := SwagSelect { x: 24px; y: 24px; width: 224px; height: self.preferred-height; compact: true; jelly: root.jelly; enabled: root.controls-enabled; animated: root.animated; options: ["GPT 6.3 Astra (High)", "GPT 6.1 Sol (Extra High)"]; current-index: 0; api-help: false; }
+    editor := SwagInput { x: 272px; y: 24px; width: 224px; height: self.preferred-height; compact: true; jelly: root.jelly; enabled: root.controls-enabled; animated: root.animated; placeholder: "Search"; icon: MynaIcons.search; api-help: false; }
+    SwagButton { width: self.preferred-width; x: 24px; y: 88px; text: "Save"; kind: solid; jelly: true; size: small; animated: root.animated; api-help: false; }
+    SwagButton { width: self.preferred-width; x: 152px; y: 88px; text: "Прогнозировать"; icon: MynaIcons.sparkles; kind: blue; jelly: true; size: small; animated: root.animated; api-help: false; }
+    navigation := SwagSideMenu {
+        x: 24px; y: 156px; width: 180px; height: self.preferred-height;
+        jelly: root.jelly; animated: root.animated; enabled: root.controls-enabled;
+        expanded-id: "basketball"; current-id: "nba"; api-help: false;
+        items: [
+            { id: "football", text: "Футбол", icon: MynaIcons.flag },
+            { id: "esports", text: "Киберспорт", icon: MynaIcons.controller, disabled: true },
+            { id: "basketball", text: "Баскетбол", icon: MynaIcons.activity, items: [{ id: "nba", text: "NBA" }, { id: "euroleague", text: "Евролига" }, { id: "blocked", text: "Disabled", disabled: true }] }
+        ];
+        selected => { root.selections += 1; }
+    }
+    SwagButton { width: self.preferred-width; x: 272px; y: 156px; text: "Bottom sheet"; size: small; clicked => { sheet.open = true; } api-help: false; }
+    SwagButton { width: self.preferred-width; x: 272px; y: 208px; text: "Bottom modal"; size: small; clicked => { modal.open = true; } api-help: false; }
+    SwagCheckBox { x: 272px; y: 280px; text: "Jelly"; checked <=> root.jelly; api-help: false; }
+    SwagCheckBox { x: 272px; y: 324px; text: "Edge"; checked <=> root.flush; api-help: false; }
+    SwagCheckBox { x: 272px; y: 368px; text: "More content"; checked <=> root.tall; api-help: false; }
+    SwagCheckBox { x: 272px; y: 412px; text: "Light theme"; checked <=> SwagTheme.light; api-help: false; }
+    sheet := SwagBottomSheet {
+        title: "Playback"; panel-width: root.sheet-panel-width; animated: root.animated; flush: root.flush; api-help: false;
+        SwagInput { compact: true; placeholder: "Search"; api-help: false; }
+        if root.tall: Rectangle { height: 900px; background: SwagTheme.raised; }
+        SwagButton { text: "Done"; kind: blue; size: small; clicked => { sheet.close(); } api-help: false; }
+    }
+    modal := SwagModal { panel-width: root.modal-panel-width; bottom: true; flush: root.flush; animated: root.animated; title: "Save changes?"; message: root.tall ? "This action cannot be undone." : ""; confirm-text: "Save"; api-help: false; }
+}
 
 export component JellyProbe inherits Window {
     title: "Jelly";

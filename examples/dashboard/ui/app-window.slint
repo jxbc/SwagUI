@@ -1,4 +1,14 @@
-import { SwagTheme, SwagButton, SwagInput, SwagTextArea, SwagSelect, SwagChart, SwagTable, SwagTableRow, SwagDrawer, SwagRow, MynaIcons, jelly-tabs, jelly-switcher } from "@swagui";
+import { SwagTheme, SwagButton, SwagInput, SwagTextArea, SwagSelect, SwagChart, SwagTable, SwagTableRow, SwagList, SwagListItem, SwagDrawer, SwagRow, SwagMenu, SwagModal, SwagCircularProgress, SwagTooltipArea, Animate, MynaIcons, jelly-tabs, jelly-switcher } from "@swagui";
+import { ScrollView } from "std-widgets.slint";
+
+export struct FunnelNode {
+    kind: int,
+    source: int,
+    profile: int,
+    event: int,
+    profiles: [string],
+    events: [string],
+}
 
 component NavItem inherits SwagButton {
     in property <bool> active;
@@ -31,6 +41,178 @@ component Metric inherits VerticalLayout {
     Text { text: root.value; font-size: 25px; font-weight: 600; color: SwagTheme.foreground; }
 }
 
+component ContentTile inherits SwagButton {
+    in property <string> label;
+    in property <image> glyph;
+    kind: jelly;
+    stretch: true;
+    height: 108px;
+    border-radius: 18px;
+    accessible-label: root.label;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        alignment: start;
+        Image { source: root.glyph; width: 24px; height: 24px; colorize: SwagTheme.foreground; }
+        Text { text: root.label; color: SwagTheme.foreground; font-size: 14px; font-weight: 600; }
+    }
+}
+
+component ContentStudio inherits Rectangle {
+    in property <[SwagListItem]> history;
+    in-out property <int> mode: -1;
+    in-out property <string> record-id;
+    in-out property <string> prompt;
+    in-out property <string> body;
+    in-out property <string> error;
+    callback save(int, string, string, string);
+    callback open-record(string);
+    in property <float> limit-remaining: 18000;
+    in property <string> limit-label: "5:00:00";
+    private property <int> limit-percent: ceil(clamp(root.limit-remaining, 0, 18000) / 180);
+    in-out property <int> provider: 0;
+    callback provider-selected(int);
+    in-out property <float> intro-progress: 0;
+    private property <float> morph: clamp((root.intro-progress - 0.46) / 0.48, 0, 1);
+    private property <float> settle: root.morph * root.morph * (3 - 2 * root.morph);
+    private property <float> reveal: clamp((root.intro-progress - 0.66) / 0.28, 0, 1);
+    private property <length> title-size: (root.width < 700px ? 44px : 64px) * (1 - root.settle) + 26px * root.settle;
+    in property <[string]> modes: ["Видео", "Текст", "Сценарии", "Изображения", "Чат с ИИ"];
+    init => { intro.play(); }
+    public function choose-mode(mode: int) {
+        root.mode = mode;
+        root.record-id = "";
+        root.prompt = "";
+        root.body = "";
+        root.error = "";
+    }
+    intro := Animate {
+        width: 0px; height: 0px;
+        duration: 2600ms;
+        easing: linear;
+        progress <=> root.intro-progress;
+    }
+    Rectangle { y: 87px; height: 1px; background: SwagTheme.border.with-alpha(0.55); opacity: root.settle; }
+    brand := Rectangle {
+        width: gpt.preferred-width + version.preferred-width + astra.preferred-width + root.title-size * 0.36;
+        height: root.title-size * 1.4;
+        x: (root.width - self.width) / 2 * (1 - root.settle) + 28px * root.settle;
+        y: (root.height / 2 - self.height / 2) * (1 - root.settle) + (88px - self.height) / 2 * root.settle;
+        gpt := Text {
+            text: "GPT"; width: self.preferred-width; height: parent.height;
+            x: 0px;
+            y: 12px * (1 - clamp(root.intro-progress / 0.14, 0, 1)) * (1 - root.settle);
+            opacity: clamp(root.intro-progress / 0.14, 0, 1);
+            font-size: root.title-size; font-weight: 650; color: SwagTheme.foreground; vertical-alignment: center;
+        }
+        version := Text {
+            text: "6.3"; width: self.preferred-width; height: parent.height;
+            x: gpt.width + root.title-size * 0.18;
+            y: 12px * (1 - clamp((root.intro-progress - 0.07) / 0.14, 0, 1)) * (1 - root.settle);
+            opacity: clamp((root.intro-progress - 0.07) / 0.14, 0, 1);
+            font-size: root.title-size; font-weight: 650; color: #6885e0.mix(SwagTheme.foreground, (1 - root.settle) * 0.8); vertical-alignment: center;
+        }
+        astra := Text {
+            text: "Astra"; width: self.preferred-width; height: parent.height;
+            x: version.x + version.width + root.title-size * 0.18;
+            y: 12px * (1 - clamp((root.intro-progress - 0.14) / 0.14, 0, 1)) * (1 - root.settle);
+            opacity: clamp((root.intro-progress - 0.14) / 0.14, 0, 1);
+            font-size: root.title-size; font-weight: 650; color: #6885e0.mix(SwagTheme.foreground, (1 - root.settle) * sin(root.intro-progress * 180deg) * 0.7); vertical-alignment: center;
+        }
+    }
+    SwagRow {
+        x: 28px; y: 18px; width: root.width - 56px; height: 52px;
+        alignment: end;
+        opacity: root.reveal;
+        SwagCircularProgress {
+            width: 52px; height: 52px;
+            animated: false;
+            value: root.limit-remaining / 180; maximum: 100;
+            stroke-width: 3px; tint: SwagTheme.foreground;
+            accessible-label: "Осталось " + root.limit-percent + "% пятичасового лимита";
+            VerticalLayout {
+                x: 0px; y: 0px; width: 100%; height: 100%;
+                alignment: center;
+                spacing: 1px;
+                Text { height: 14px; text: root.limit-percent + "%"; color: SwagTheme.foreground; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                Text { height: 9px; text: "осталось"; color: SwagTheme.secondary; font-size: 7px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            SwagTooltipArea { text: "До сброса " + root.limit-label; }
+        }
+        jelly-tabs {
+            width: 212px;
+            scale: 0.75;
+            tabs: ["codex-sdk", "chatgpt-api"];
+            current-index <=> root.provider;
+            selected(value) => { root.provider-selected(value); }
+        }
+    }
+    ScrollView {
+        x: 20px;
+        y: 108px + 16px * (1 - root.reveal);
+        width: root.width - 40px;
+        height: max(0px, root.height - self.y - 20px);
+        opacity: root.reveal;
+        enabled: root.reveal >= 0.99;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, studio-body.preferred-height);
+        studio-body := VerticalLayout {
+            padding: 8px;
+            spacing: 24px;
+            alignment: start;
+            if root.error != "" && root.mode < 0: Text { text: root.error; color: SwagTheme.danger; font-size: 12px; wrap: word-wrap; }
+            if root.mode < 0: VerticalLayout {
+                spacing: 24px;
+                GridLayout {
+                    spacing: 12px;
+                    Row {
+                        ContentTile { label: "Видео"; glyph: MynaIcons.video; clicked => { root.choose-mode(0); } }
+                        ContentTile { label: "Текст"; glyph: MynaIcons.file-text; clicked => { root.choose-mode(1); } }
+                        ContentTile { label: "Сценарии"; glyph: MynaIcons.pencil; clicked => { root.choose-mode(2); } }
+                    }
+                    Row {
+                        ContentTile { label: "Изображения"; glyph: MynaIcons.image; clicked => { root.choose-mode(3); } }
+                        ContentTile { label: "Чат с ИИ"; glyph: MynaIcons.chat; clicked => { root.choose-mode(4); } }
+                        Rectangle { }
+                    }
+                }
+                Text { text: "История"; color: SwagTheme.foreground; font-size: 17px; font-weight: 600; }
+                if root.history.length > 0: SwagList {
+                    items: root.history;
+                    height: min(320px, root.history.length * 64px + 2px);
+                    activated(index, id) => { root.open-record(id); }
+                    selected(index, id) => { root.open-record(id); }
+                }
+                if root.history.length == 0: Rectangle {
+                    height: 88px;
+                    Text { text: "История пока пуста"; color: SwagTheme.secondary; font-size: 13px; vertical-alignment: center; }
+                }
+            }
+            if root.mode >= 0: VerticalLayout {
+                spacing: 20px;
+                SwagRow {
+                    alignment: stretch;
+                    Text { text: root.modes[root.mode]; color: SwagTheme.foreground; font-size: 22px; font-weight: 600; }
+                    Rectangle { horizontal-stretch: 1; }
+                    SwagButton { text: "Назад"; kind: jelly; size: small; clicked => { root.mode = -1; } }
+                }
+                SwagTextArea { label: root.mode == 4 ? "Сообщение" : "Запрос"; jelly: true; field-height: 176px; text <=> root.prompt; }
+                if root.mode == 1 || root.mode == 2: SwagTextArea { label: root.mode == 1 ? "Текст" : "Сценарий"; jelly: true; field-height: 200px; text <=> root.body; }
+                if root.error != "": Text { text: root.error; color: SwagTheme.danger; font-size: 12px; wrap: word-wrap; }
+                SwagRow {
+                    alignment: end;
+                    SwagButton {
+                        text: "Сохранить черновик"; kind: jelly; size: small;
+                        jelly-color: SwagTheme.foreground; foreground: SwagTheme.surface;
+                        clicked => { root.save(root.mode, root.record-id, root.prompt, root.body); }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     in-out property <string> workspace-name: "SwagUI Dashboard";
     in property <string> monogram: "S";
@@ -48,15 +230,32 @@ export component AppWindow inherits Window {
     in-out property <string> query;
     in property <[string]> platforms: ["Facebook", "TikTok", "Telegram", "Cloud Engine"];
     in property <[string]> pages: ["Overview", "Links", "Messages", "Earnings", "Analytics", "Events", "Customers", "Settings"];
-    in property <[string]> cloud-pages: ["Овервью", "Инфраструктура", "Воронки", "Платежные системы", "Proxy/VPN", "Antidetect Engine", "Android эмулятор", "Настройки"];
-    in property <[image]> cloud-icons: [MynaIcons.grid, MynaIcons.servers, MynaIcons.git-branch, MynaIcons.credit-card, MynaIcons.shield, MynaIcons.scan, MynaIcons.monitor];
+    in property <[string]> cloud-pages: ["Овервью", "Инфраструктура", "Воронки", "Платежные системы", "Proxy/VPN", "Antidetect Engine", "Android эмулятор", "Настройки", "Создание контента"];
+    in property <[image]> cloud-icons: [MynaIcons.grid, MynaIcons.servers, MynaIcons.git-branch, MynaIcons.credit-card, MynaIcons.shield, MynaIcons.scan, MynaIcons.mobile, MynaIcons.sparkles];
+    in property <[SwagListItem]> content-history;
+    in-out property <int> content-mode: -1;
+    in-out property <string> content-id;
+    in-out property <string> content-prompt;
+    in-out property <string> content-body;
+    in-out property <string> content-error;
+    in-out property <float> studio-intro-progress: 0;
+    in property <float> ai-limit-remaining: 18000;
+    in property <string> ai-limit-label: "5:00:00";
+    in-out property <int> ai-provider: 0;
     in-out property <int> infrastructure-tab: 0;
     in-out property <int> resource-kind: 0;
     in-out property <string> resource-error;
-    private property <string> resource-name;
-    private property <string> resource-detail;
-    private property <string> resource-body;
-    private property <int> resource-target;
+    in-out property <string> resource-name;
+    in-out property <string> resource-detail;
+    in-out property <string> resource-body;
+    in-out property <int> resource-target;
+    in-out property <string> editing-id;
+    in property <bool> server-in-use;
+    in property <string> delete-message;
+    private property <int> context-kind;
+    private property <string> context-id;
+    in property <[FunnelNode]> funnel-nodes;
+    private property <int> adding-after: -1;
     in-out property <string> selected-site;
     in property <[string]> server-options;
     in property <[string]> site-options;
@@ -77,7 +276,20 @@ export component AppWindow inherits Window {
     callback create-link(string, string);
     callback create-cloud(int, string, string, int, string);
     callback open-site(string);
+    callback inspect-resource(int, string);
+    callback resource-action(int, string, string);
+    callback reset-funnel();
+    callback add-funnel-node(int, int);
+    callback remove-funnel-node(int);
+    callback set-node-source(int, int);
+    callback set-node-profile(int, int);
+    callback set-node-event(int, int);
+    callback save-content(int, string, string, string);
+    callback open-content(string);
+    callback tick-ai-limit();
+    callback set-ai-provider(int);
     private property <bool> cloud: root.platform-index == 3;
+    private property <bool> content-page: root.cloud && root.page == 8;
     private property <bool> chart-page: root.cloud ? root.page == 0 : root.page == 0 || root.page == 3 || root.page == 4;
     private property <bool> site-page: root.cloud && (root.page == 0 || (root.page == 1 && root.infrastructure-tab == 1));
     private property <string> page-title: root.cloud ? root.cloud-pages[root.page] : root.pages[root.page];
@@ -86,14 +298,28 @@ export component AppWindow inherits Window {
     public function show-cloud-form(kind: int) {
         root.resource-kind = kind;
         root.resource-error = "";
+        root.editing-id = "";
+        root.resource-name = "";
+        root.resource-detail = "";
+        root.resource-body = "";
+        root.resource-target = 0;
+        root.adding-after = -1;
+        if kind == 2 { root.reset-funnel(); }
         cloud-form.open = true;
     }
+    public function open-cloud-editor() { cloud-form.open = true; }
+    public function close-cloud-editor() { cloud-form.close(); }
     changed page => { root.query = ""; root.selected-site = ""; root.refresh(); }
     changed platform-index => { root.page = 0; root.query = ""; root.selected-site = ""; root.refresh(); }
     changed infrastructure-tab => { root.query = ""; root.selected-site = ""; root.refresh(); }
     changed period-index => { root.refresh(); }
     changed query => { root.selected-site = ""; root.refresh(); }
     init => { SwagTheme.light = true; }
+    Timer {
+        interval: 1s;
+        running: root.content-page;
+        triggered => { root.tick-ai-limit(); }
+    }
 
     HorizontalLayout {
         x: 0px;
@@ -110,6 +336,7 @@ export component AppWindow inherits Window {
                 SwagButton { text: root.cloud ? "Инфраструктура" : "Earnings"; icon: root.cloud ? MynaIcons.servers : MynaIcons.credit-card; compact: true; kind: jelly; size: small; jelly-color: root.page == (root.cloud ? 1 : 3) ? SwagTheme.surface : transparent; clicked => { root.page = root.cloud ? 1 : 3; } }
                 SwagButton { text: root.cloud ? "Воронки" : "Messages"; icon: root.cloud ? MynaIcons.git-branch : MynaIcons.chat-messages; compact: true; kind: jelly; size: small; jelly-color: root.page == 2 ? SwagTheme.surface : transparent; clicked => { root.page = 2; } }
                 Rectangle { vertical-stretch: 1; }
+                SwagButton { text: SwagTheme.light ? "Dark theme" : "Light theme"; icon: SwagTheme.light ? MynaIcons.moon : MynaIcons.sun; compact: true; kind: jelly; size: small; clicked => { SwagTheme.light = !SwagTheme.light; } }
                 SwagButton { text: "Settings"; icon: MynaIcons.cog; compact: true; kind: jelly; size: small; jelly-color: transparent; clicked => { root.page = 7; } }
             }
         }
@@ -142,15 +369,14 @@ export component AppWindow inherits Window {
                 if root.cloud: VerticalLayout {
                     vertical-stretch: 0;
                     spacing: 5px;
-                    for index in 7: NavItem {
-                        label: root.cloud-pages[index];
+                    for index in 8: NavItem {
+                        label: root.cloud-pages[index == 7 ? 8 : index];
                         nav-icon: root.cloud-icons[index];
-                        active: root.page == index;
-                        clicked => { root.page = index; }
+                        active: root.page == (index == 7 ? 8 : index);
+                        clicked => { root.page = index == 7 ? 8 : index; root.content-mode = -1; }
                     }
                 }
                 Rectangle { vertical-stretch: 1; }
-                NavItem { label: root.cloud ? "Настройки" : "Settings"; nav-icon: MynaIcons.cog; active: root.page == 7; clicked => { root.page = 7; } }
                 Rectangle { height: 12px; }
                 HorizontalLayout {
                     height: 38px;
@@ -170,19 +396,34 @@ export component AppWindow inherits Window {
         }
         Rectangle {
             background: SwagTheme.surface;
-            VerticalLayout {
+            if root.content-page: ContentStudio {
+                width: 100%; height: 100%;
+                history: root.content-history;
+                mode <=> root.content-mode;
+                record-id <=> root.content-id;
+                prompt <=> root.content-prompt;
+                body <=> root.content-body;
+                error <=> root.content-error;
+                intro-progress <=> root.studio-intro-progress;
+                limit-remaining: root.ai-limit-remaining;
+                limit-label: root.ai-limit-label;
+                provider <=> root.ai-provider;
+                provider-selected(value) => { root.set-ai-provider(value); }
+                save(mode, id, prompt, body) => { root.save-content(mode, id, prompt, body); }
+                open-record(id) => { root.open-content(id); }
+            }
+            if !root.content-page: VerticalLayout {
                 spacing: 0px;
                 Rectangle {
                     height: 88px;
                     SwagRow {
                         x: 0px; y: 0px; width: 100%; height: 100%;
+                        alignment: stretch;
                         padding-left: 28px;
                         padding-right: 28px;
                         spacing: 12px;
                         Text { text: root.page-title; color: SwagTheme.foreground; font-size: 26px; font-weight: 600; vertical-alignment: center; overflow: elide; }
-                        Text { text: "Demo"; color: SwagTheme.placeholder; font-size: 11px; vertical-alignment: center; }
                         Rectangle { horizontal-stretch: 1; }
-                        SwagButton { text: SwagTheme.light ? "Dark theme" : "Light theme"; icon: SwagTheme.light ? MynaIcons.moon : MynaIcons.sun; compact: true; kind: jelly; size: small; clicked => { SwagTheme.light = !SwagTheme.light; } }
                         if root.page != 7: SwagButton {
                             text: root.cloud ? root.cloud-actions[root.action-kind] : "Create link";
                             icon: MynaIcons.plus; kind: jelly; size: small;
@@ -253,7 +494,8 @@ export component AppWindow inherits Window {
                     }
                     if root.page != 7: VerticalLayout {
                         spacing: 16px;
-                        HorizontalLayout {
+                        SwagRow {
+                            alignment: stretch;
                             spacing: 12px;
                             if !root.cloud || root.page != 1: Text { text: root.cloud ? (root.page == 0 ? "Сайты" : root.page-title) : root.page == 0 || root.page == 1 || root.page == 4 ? "Links" : root.pages[root.page]; color: SwagTheme.foreground; font-size: 15px; font-weight: 600; vertical-alignment: center; }
                             if root.cloud && root.page == 1: jelly-tabs { tabs: ["Серверы", "Сайты"]; current-index <=> root.infrastructure-tab; }
@@ -263,7 +505,20 @@ export component AppWindow inherits Window {
                         }
                         Rectangle {
                             vertical-stretch: 1;
-                            SwagTable { width: 100%; height: 100%; columns: root.columns; rows: root.rows; row-height: 48px; border-radius: 12px; border-color: SwagTheme.border.with-alpha(0.55); selected(index, id) => { if root.site-page { root.selected-site = id; } } activated(index, id) => { if root.site-page { root.open-site(id); } } }
+                            SwagTable {
+                                width: 100%; height: 100%; columns: root.columns; rows: root.rows;
+                                row-height: 48px; border-radius: 12px; border-color: SwagTheme.border.with-alpha(0.55);
+                                selected(index, id) => { if root.site-page { root.selected-site = id; } }
+                                activated(index, id) => { if root.site-page { root.open-site(id); } }
+                                row-right-clicked(index, id, position) => {
+                                    if root.site-page || (root.cloud && root.page == 1 && root.infrastructure-tab == 0) {
+                                        root.context-kind = root.site-page ? 0 : 1;
+                                        root.context-id = id;
+                                        root.inspect-resource(root.context-kind, id);
+                                        resource-menu.show-at(self.absolute-position.x + position.x, self.absolute-position.y + position.y);
+                                    }
+                                }
+                            }
                             if root.rows.length == 0: Text { y: 62px; height: 32px; text: root.cloud ? (root.query != "" ? "Ничего не найдено" : root.empty-message) : root.query != "" ? "No results" : root.page == 2 ? "No messages" : root.page == 5 ? "No events" : root.page == 6 ? "No customers" : "No links"; color: SwagTheme.secondary; font-size: 13px; horizontal-alignment: center; }
                         }
                     }
@@ -283,34 +538,64 @@ export component AppWindow inherits Window {
         }
     }
     cloud-form := SwagDrawer {
-        title: root.cloud-actions[root.resource-kind];
-        panel-extent: 460px;
-        opened => { root.resource-name = ""; root.resource-detail = ""; root.resource-body = ""; root.resource-target = 0; }
+        title: root.editing-id != "" ? (root.resource-kind == 0 ? "Изменить сайт" : "Изменить сервер") : root.cloud-actions[root.resource-kind];
+        panel-extent: root.resource-kind == 2 ? 520px : 460px;
         closed => { root.resource-error = ""; }
         SwagInput { label: "Название"; rounded: true; jelly: true; text <=> root.resource-name; }
         if root.resource-kind != 2: SwagInput {
             label: root.resource-kind == 0 ? "Домен" : root.resource-kind == 1 ? "Адрес сервера" : root.resource-kind == 3 ? "Провайдер" : root.resource-kind == 4 ? "Адрес Proxy/VPN" : root.resource-kind == 5 ? "Браузер" : "Версия Android";
             rounded: true; jelly: true; text <=> root.resource-detail;
         }
-        if root.resource-kind == 0 || root.resource-kind == 2: SwagSelect {
-            label: root.resource-kind == 0 ? "Сервер" : "Сайт";
-            options: root.resource-kind == 0 ? root.server-options : root.site-options;
+        if root.resource-kind == 0: SwagSelect {
+            label: "Сервер";
+            options: root.server-options;
             current-index <=> root.resource-target;
         }
-        if root.resource-kind == 0 || root.resource-kind == 2: SwagTextArea {
-            label: root.resource-kind == 0 ? "HTML" : "Шаги воронки";
+        if root.resource-kind == 0: SwagTextArea {
+            label: "HTML";
             jelly: true;
             field-height: 180px;
             text <=> root.resource-body;
+        }
+        if root.resource-kind == 2: VerticalLayout {
+            spacing: 0px;
+            for node[index] in root.funnel-nodes: VerticalLayout {
+                spacing: 0px;
+                VerticalLayout {
+                    spacing: 12px;
+                    SwagRow {
+                        alignment: stretch;
+                        Text { text: "Шаг " + (index + 1); color: SwagTheme.foreground; font-size: 14px; font-weight: 600; }
+                        Rectangle { horizontal-stretch: 1; }
+                        if index > 0: SwagButton { text: "Удалить шаг"; icon: MynaIcons.x; compact: true; kind: jelly; size: small; clicked => { root.remove-funnel-node(index); root.adding-after = -1; } }
+                    }
+                    if node.kind == 0: SwagSelect { label: "Источник"; placeholder: "Выберите источник"; options: root.platforms; current-index: node.source; selected(value) => { root.set-node-source(index, value); } }
+                    if node.kind == 0: SwagSelect { label: node.source == 3 ? "Сайт" : "Профиль"; placeholder: node.source == 3 ? "Выберите сайт" : "Выберите профиль"; options: node.profiles; current-index: node.profile; enabled: node.source >= 0; selected(value) => { root.set-node-profile(index, value); } }
+                    if node.kind == 1: SwagSelect { label: "Ивент"; placeholder: "Выберите ивент"; options: node.events; current-index: node.event; selected(value) => { root.set-node-event(index, value); } }
+                }
+                Rectangle { height: 26px; Rectangle { x: parent.width / 2; width: 1px; background: SwagTheme.border; } }
+                Rectangle {
+                    height: 36px;
+                    SwagButton { x: (parent.width - self.width) / 2; width: 36px; text: "Добавить шаг"; icon: MynaIcons.plus; compact: true; kind: jelly; size: small; clicked => { root.adding-after = root.adding-after == index ? -1 : index; } }
+                    if root.adding-after == index: SwagRow {
+                        x: parent.width / 2 + 30px;
+                        y: 0px;
+                        height: 36px;
+                        SwagButton { text: "Источник"; kind: jelly; size: small; clicked => { root.add-funnel-node(index, 0); root.adding-after = -1; } }
+                        SwagButton { text: "Ивент"; kind: jelly; size: small; clicked => { root.add-funnel-node(index, 1); root.adding-after = -1; } }
+                    }
+                }
+                Rectangle { height: 24px; }
+            }
         }
         if root.resource-error != "": Text { text: root.resource-error; color: SwagTheme.danger; font-size: 12px; wrap: word-wrap; }
         SwagRow {
             alignment: end;
             SwagButton { text: "Отмена"; kind: jelly; size: small; clicked => { cloud-form.close(); } }
             SwagButton {
-                text: root.resource-kind == 0 || root.resource-kind == 2 || root.resource-kind == 5 ? "Создать" : "Добавить";
+                text: root.editing-id != "" ? "Сохранить" : root.resource-kind == 0 || root.resource-kind == 2 || root.resource-kind == 5 ? "Создать" : "Добавить";
                 kind: jelly; size: small; jelly-color: SwagTheme.foreground; foreground: SwagTheme.surface;
-                clicked => { root.create-cloud(root.resource-kind, root.resource-name, root.resource-detail, root.resource-target, root.resource-body); if root.resource-error == "" { cloud-form.close(); } }
+                clicked => { root.create-cloud(root.resource-kind, root.resource-name, root.resource-detail, root.resource-target, root.resource-body); }
             }
         }
     }
@@ -326,5 +611,31 @@ export component AppWindow inherits Window {
             SwagButton { text: "Cancel"; kind: jelly; size: small; clicked => { link-form.close(); } }
             SwagButton { text: "Create link"; icon: MynaIcons.plus; kind: jelly; size: small; jelly-color: SwagTheme.foreground; foreground: SwagTheme.surface; clicked => { root.create-link(link-name.text, link-url.text); if root.link-error == "" { link-form.close(); } } }
         }
+    }
+    resource-menu := SwagMenu {
+        items: root.context-kind == 0 ? [
+            { id: "open", text: "Открыть сайт", icon: MynaIcons.globe },
+            { id: "edit", text: "Изменить" },
+            { id: "duplicate", text: "Дублировать" },
+            { separator: true },
+            { id: "delete", text: "Удалить", destructive: true }
+        ] : [
+            { id: "edit", text: "Изменить" },
+            { separator: true },
+            { id: "delete", text: root.server-in-use ? "Отключить: есть сайты" : "Отключить", destructive: true, disabled: root.server-in-use }
+        ];
+        triggered(index, action) => {
+            if action == "open" { root.open-site(root.context-id); }
+            else if action == "delete" { delete-confirmation.open = true; }
+            else { root.resource-action(root.context-kind, root.context-id, action); }
+        }
+    }
+    delete-confirmation := SwagModal {
+        title: root.context-kind == 0 ? "Удалить сайт?" : "Отключить сервер?";
+        message: root.delete-message;
+        confirm-text: root.context-kind == 0 ? "Удалить" : "Отключить";
+        cancel-text: "Отмена";
+        confirm-kind: jelly;
+        confirmed => { root.resource-action(root.context-kind, root.context-id, "delete"); }
     }
 }

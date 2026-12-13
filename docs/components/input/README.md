@@ -20,7 +20,9 @@
 | `error` | `string` | `""` | Error message and red border |
 | `icon` | `image` | Empty image | Leading icon |
 | `multiline` | `bool` | `false` | Enable multiple lines |
-| `rounded` | `bool` | `false` | Full rounding with a 10% opaque outline |
+| `compact` | `bool` | `false` | 36px single-line height, 14px text and rounded corners |
+| `font-size` | `length` | 14px compact, otherwise theme font size | Input and placeholder size |
+| `rounded` | `bool` | Follows `compact` | Full rounding with a 10% opaque outline |
 | `field-height` | `length` | 48 px, or 144 px for multiline | Input area height |
 | `horizontal-padding` | `length` | `17px` | Horizontal padding |
 | `text-alignment` | `TextHorizontalAlignment` | `left` | Horizontal text alignment |

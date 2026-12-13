@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { SwagChart, ChartKind, PerformanceMode, SwagRow, jelly-tabs, jelly-switcher, SwagConfig, SwagLazy, SwagText, SwagNavigationBar, SwagNavigationItem, SwagCollapse, SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
+import { SwagSideMenu, SwagMenuGroup, SwagChart, ChartKind, PerformanceMode, SwagRow, jelly-tabs, jelly-switcher, SwagConfig, SwagLazy, SwagText, SwagNavigationBar, SwagNavigationItem, SwagCollapse, SwagApiHint, SwagSlider, liquid-slider, SwagNumberInput, SwagProgress, SwagCircularProgress, SwagSpinner, SwagBadge, SwagChip, SwagMenu, SwagMenuItem, SwagContextMenu, SwagPopover, SwagDrawer, SwagBottomSheet, SwagList, SwagTable, SwagTreeView, SwagDatePicker, SwagTimePicker, SwagTheme, SwagButton, SwagFileButton, SwagDropZone, SwagTabs, SwagInput, SwagTextArea, SwagKeyCodeInput, SwagMaskedInput, SwagSelect, SwagMultiSelect, SwagCheckBox, SwagRadioButton, SwagRadioGroup, SwagSearchPopup, SwagModal, SwagAlert, SwagCode, ButtonKind, ButtonSize, MynaIcons, MynaIcon, liquid-tabs, mi-switcher, android-switcher, ios-switcher, switcher, liquid-switcher } from "@swagui";
 
 component Caption inherits Text {
     color: SwagTheme.secondary;
@@ -660,6 +660,8 @@ export component AppWindow inherits Window {
                     SwagRow {
                         SwagButton { text: "Save"; icon: MynaIcons.check; kind: jelly; enabled: root.controls-enabled; clicked => { root.last-action = "Save"; } }
                         SwagButton { text: "Blur"; kind: jelly; jelly-blur: 8px; enabled: root.controls-enabled; clicked => { root.last-action = "Blur"; } }
+                        SwagButton { text: "Save"; kind: solid; jelly: true; size: small; enabled: root.controls-enabled; }
+                        SwagButton { text: "Прогнозировать"; kind: blue; jelly: true; size: small; icon: MynaIcons.sparkles; enabled: root.controls-enabled; }
                         SwagButton { text: "Disabled"; kind: jelly; enabled: false; }
                         SwagCheckBox { state-key: "gallery.SwagCheckBox.1"; text: "Remember me"; jelly: true; checked: true; enabled: root.controls-enabled; }
                         jelly-switcher { state-key: "gallery.jelly-switcher.1"; text: self.checked ? "On" : "Off"; checked: true; enabled: root.controls-enabled; }
@@ -676,6 +678,24 @@ export component AppWindow inherits Window {
                         }
                     }
                     jelly-tabs { state-key: "gallery.jelly-tabs.1"; tabs: ["Overview", "Activity", "Settings"]; current-index: 1; enabled: root.controls-enabled; }
+                }
+            }
+
+            compact-controls-section := SwagLazy {
+                estimated-height: 148px;
+                if compact-controls-section.active: VerticalLayout {
+                    spacing: 16px;
+                    SectionTitle { text: "Compact controls"; }
+                    HorizontalLayout {
+                        spacing: 16px; alignment: start;
+                        SwagSelect { width: 224px; compact: true; options: ["GPT 6.3 Astra (High)", "GPT 6.1 Sol (Extra High)"]; current-index: 0; enabled: root.controls-enabled; }
+                        SwagInput { width: 224px; compact: true; placeholder: "Search"; icon: MynaIcons.search; enabled: root.controls-enabled; }
+                    }
+                    HorizontalLayout {
+                        spacing: 16px; alignment: start;
+                        SwagSelect { width: 224px; compact: true; jelly: true; options: ["GPT 6.3 Astra (High)", "GPT 6.1 Sol (Extra High)"]; current-index: 0; enabled: root.controls-enabled; }
+                        SwagInput { width: 224px; compact: true; jelly: true; placeholder: "Search"; icon: MynaIcons.search; enabled: root.controls-enabled; }
+                    }
                 }
             }
 
@@ -1200,6 +1220,19 @@ export component AppWindow inherits Window {
                 if menus-section.active: VerticalLayout {
                     spacing: 16px;
                     SectionTitle { text: "Menus and overlays"; }
+                    HorizontalLayout {
+                        spacing: 20px; alignment: start;
+                        for effect in [false, true]: SwagSideMenu {
+                            width: 180px; jelly: effect; enabled: root.controls-enabled;
+                            expanded-id: "basketball"; current-id: "nba";
+                            items: [
+                                { id: "football", text: "Футбол", icon: MynaIcons.flag },
+                                { id: "esports", text: "Киберспорт", icon: MynaIcons.controller },
+                                { id: "basketball", text: "Баскетбол", icon: MynaIcons.activity, items: [{ id: "nba", text: "NBA" }, { id: "euroleague", text: "Евролига" }] }
+                            ];
+                            selected(id) => { root.last-action = id; }
+                        }
+                    }
                     menus-section-row-1 := SwagLazy {
                         enabled: SwagConfig.performance-mode == PerformanceMode.super-performance;
                         estimated-height: 48px;
@@ -1208,7 +1241,9 @@ export component AppWindow inherits Window {
                             actions-button := SwagButton { api-name: "SwagMenu"; text: "Actions"; size: small; icon: MynaIcons.chevron-down; enabled: root.controls-enabled; clicked => { actions-menu.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
                             palette-button := SwagButton { api-name: "SwagPopover"; text: "Palette"; size: small; icon: MynaIcons.swatches; enabled: root.controls-enabled; clicked => { palette-popover.show-at(self.absolute-position.x, self.absolute-position.y + self.height + 8px); } }
                             SwagButton { text: "Open drawer"; api-name: "SwagDrawer"; size: small; enabled: root.controls-enabled; clicked => { details-drawer.open = true; } }
-                            SwagButton { text: "Bottom sheet"; api-name: "SwagBottomSheet"; size: small; enabled: root.controls-enabled; clicked => { playback-sheet.open = true; } }
+                            SwagButton { text: "Floating sheet"; api-name: "SwagBottomSheet"; size: small; enabled: root.controls-enabled; clicked => { playback-sheet.open = true; } }
+                            SwagButton { text: "Edge sheet"; api-name: "SwagBottomSheet"; size: small; enabled: root.controls-enabled; clicked => { edge-sheet.open = true; } }
+                            SwagButton { text: "Bottom modal"; api-name: "SwagModal"; size: small; enabled: root.controls-enabled; clicked => { bottom-modal.open = true; } }
                             SwagButton { text: "Tooltip"; api-name: "SwagTooltip"; icon: MynaIcons.info-circle; kind: ghost; size: small; tooltip: "Project information"; enabled: root.controls-enabled; }
 
                         }
@@ -1858,11 +1893,23 @@ export component AppWindow inherits Window {
     }
 
     playback-sheet := SwagBottomSheet {
-        title: "Playback"; panel-extent: 300px;
+        title: "Playback"; panel-extent: 300px; flush: false;
         Caption { text: "Volume"; }
         SwagSlider { value <=> root.volume; label: "Volume"; }
         SwagCheckBox { state-key: "gallery.SwagCheckBox.8"; text: "Spatial audio"; }
         SwagButton { text: "Done"; kind: blue; clicked => { playback-sheet.close(); } }
+    }
+
+    edge-sheet := SwagBottomSheet {
+        title: "Playback"; panel-width: 480px;
+        SwagSlider { value <=> root.volume; label: "Volume"; }
+        SwagButton { text: "Done"; kind: blue; clicked => { edge-sheet.close(); } }
+    }
+
+    bottom-modal := SwagModal {
+        title: "Save changes?"; panel-width: 480px;
+        confirm-text: "Save";
+        confirmed => { root.last-action = "Saved"; }
     }
 
     SwagSearchPopup {

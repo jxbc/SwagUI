@@ -2,6 +2,31 @@
 
 [SwagUI](../../../README.md)
 
+`SwagSideMenu` displays compact navigation with expanding submenus. Set `jelly: true` for elastic surfaces.
+
+| Property | Type | Default |
+| --- | --- | --- |
+| `items` | `[SwagMenuGroup]` | `[]` |
+| `current-id`, `expanded-id` | `string`, read/write | `""` |
+| `enabled`, `animated` | `bool` | `true` |
+| `jelly` | `bool` | `false` |
+
+`SwagMenuGroup`: `id`, `text`, `icon`, `disabled`, `items: [SwagMenuItem]`. Groups have one level of submenu items. Events: `selected(id)`, `toggled(expanded-id)`. `choose(group-index, child-index)` activates a child; use `-1` for the group. Disabled entries do not activate.
+
+```slint
+import { SwagSideMenu, MynaIcons } from "@swagui";
+
+SwagSideMenu {
+    width: 180px;
+    expanded-id: "basketball";
+    current-id: "nba";
+    items: [
+        { id: "football", text: "Футбол", icon: MynaIcons.flag },
+        { id: "basketball", text: "Баскетбол", icon: MynaIcons.activity, items: [{ id: "nba", text: "NBA" }, { id: "euroleague", text: "Евролига" }] }
+    ];
+}
+```
+
 
 `SwagMenu.items` is a model of `SwagMenuItem` values:
 
