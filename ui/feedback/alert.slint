@@ -1,0 +1,84 @@
+import { SwagTheme } from "../core/theme.slint";
+import { AlertKind } from "../core/types.slint";
+import { SwagApiHint } from "tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { MynaIcons } from "../icons.slint";
+
+export component SwagAlert inherits Rectangle {
+    in property <string> api-name: "SwagAlert";
+    in property <bool> api-help: true;
+
+    in property <string> title;
+    in property <string> message;
+    in property <AlertKind> kind: neutral;
+    in property <bool> dismissible: false;
+    in property <image> icon: root.kind == AlertKind.success ? MynaIcons.check-circle : root.kind == AlertKind.warning || root.kind == AlertKind.danger ? MynaIcons.danger-triangle : root.kind == AlertKind.info ? MynaIcons.info-circle : MynaIcons.bell;
+    private property <color> accent: root.kind == AlertKind.info ? (SwagTheme.light ? SwagTheme.info-foreground-light : SwagTheme.info-highlight) : root.kind == AlertKind.success ? (SwagTheme.light ? SwagTheme.success-foreground-light : SwagTheme.success-highlight) : root.kind == AlertKind.warning ? (SwagTheme.light ? SwagTheme.warning-foreground-light : SwagTheme.warning-highlight) : root.kind == AlertKind.danger ? SwagTheme.danger : SwagTheme.foreground;
+    callback dismissed;
+
+    height: content.preferred-height;
+    border-radius: SwagTheme.radius;
+    border-width: 1px;
+    border-color: (root.kind == AlertKind.info ? SwagTheme.info-border : root.kind == AlertKind.success ? SwagTheme.success-alert-border : root.kind == AlertKind.warning ? SwagTheme.warning-border : root.kind == AlertKind.danger ? SwagTheme.danger-alert-border : SwagTheme.border).with-alpha(0.5);
+    background: root.kind == AlertKind.info ? (SwagTheme.light ? SwagTheme.info-surface-light : SwagTheme.info-surface-dark) : root.kind == AlertKind.success ? (SwagTheme.light ? SwagTheme.success-surface-light : SwagTheme.success-surface-dark) : root.kind == AlertKind.warning ? (SwagTheme.light ? SwagTheme.warning-surface-light : SwagTheme.warning-surface-dark) : root.kind == AlertKind.danger ? (SwagTheme.light ? SwagTheme.danger-surface-light : SwagTheme.danger-surface-dark) : SwagTheme.surface;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    accessible-description: root.message;
+
+    content := HorizontalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        if root.icon.width > 0: Rectangle {
+            width: 20px;
+            Image {
+                y: 2px;
+                width: 20px;
+                height: 20px;
+                source: root.icon;
+                colorize: root.accent;
+                accessible-role: none;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 5px;
+            horizontal-stretch: 1;
+            min-width: 0px;
+
+            if root.title != "": Text {
+                text: root.title;
+                color: root.accent;
+                font-family: SwagTheme.font-family;
+                font-size: 15px;
+                font-weight: 600;
+                wrap: word-wrap;
+                min-width: 0px;
+            }
+
+            if root.message != "": Text {
+                text: root.message;
+                color: SwagTheme.secondary;
+                font-family: SwagTheme.font-family;
+                font-size: 14px;
+                wrap: word-wrap;
+                min-width: 0px;
+            }
+        }
+
+        if root.dismissible: Rectangle {
+            width: 28px;
+            min-height: 28px;
+            SwagButton { api-help: false;
+                text: "Dismiss";
+                icon: MynaIcons.x;
+                compact: true;
+                size: small;
+                kind: ghost;
+                clicked => { root.dismissed(); }
+            }
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}

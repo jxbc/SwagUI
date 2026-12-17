@@ -1,0 +1,82 @@
+import { FormField } from "../forms/form.slint";
+import { SwagTheme } from "../core/theme.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { MynaIcons } from "../icons.slint";
+
+export component SwagCollapse inherits VerticalLayout {
+    in property <string> state-key;
+    if root.state-key != "": FormField { visible: false; state-key: root.state-key; checked: root.expanded; restored(state) => { root.expanded = state.checked; } }
+    in property <string> api-name: "SwagCollapse";
+    in property <bool> api-help: true;
+    in property <string> title;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in-out property <bool> expanded: false;
+    in property <bool> animated: true;
+    private property <length> content-height: root.expanded ? body.preferred-height : 0px;
+    callback toggled(bool);
+
+    public function toggle() { if root.enabled { root.expanded = !root.expanded; } }
+    changed expanded => { root.toggled(root.expanded); }
+    animate content-height { duration: root.animated ? SwagTheme.motion : 0ms; easing: ease-in-out; }
+    min-width: 160px;
+    spacing: 0px;
+    vertical-stretch: 0;
+    alignment: start;
+    height: self.preferred-height;
+    forward-focus: header;
+
+    header := SwagButton {
+        api-help: false;
+        text: root.title;
+        compact: true;
+        stretch: true;
+        kind: ghost;
+        height: 48px;
+        enabled: root.enabled;
+        accessible-expandable: true;
+        accessible-expanded: root.expanded;
+        clicked => { root.toggle(); }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            if root.icon.width > 0: Rectangle {
+                width: 20px;
+                Image { y: (parent.height - self.height) / 2; source: root.icon; width: 20px; height: 20px; colorize: SwagTheme.secondary; accessible-role: none; }
+            }
+            Text { text: root.title; color: root.enabled ? SwagTheme.foreground : SwagTheme.placeholder; font-family: SwagTheme.font-family; font-size: SwagTheme.font-size; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: none; }
+            Rectangle {
+                width: 18px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    source: root.expanded ? MynaIcons.chevron-up : MynaIcons.chevron-down;
+                    width: 18px;
+                    height: 18px;
+                    colorize: SwagTheme.secondary;
+                    accessible-role: none;
+                }
+            }
+        }
+        SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+    }
+
+    Rectangle {
+        height: root.content-height;
+        clip: true;
+        visible: root.expanded || root.content-height > 0px;
+        FocusScope {
+            enabled: root.enabled && root.expanded;
+            focus-on-tab-navigation: false;
+            body := VerticalLayout {
+                height: self.preferred-height;
+                padding: 12px;
+                spacing: 12px;
+                alignment: start;
+                @children
+            }
+        }
+    }
+}

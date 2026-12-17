@@ -1,0 +1,105 @@
+import { SwagFieldKind } from "../core/types.slint";
+import { FormField } from "form.slint";
+import { SwagTheme } from "../core/theme.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+
+export component SwagSlider inherits Rectangle {
+    in property <string> name;
+    in property <string> state-key;
+    in property <bool> animated: true;
+    in property <string> api-name: "SwagSlider";
+    in property <bool> api-help: true;
+
+    init => { root.value = root.normalize(root.value); }
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in-out property <float> value: 0;
+    in property <bool> enabled: true;
+    in property <bool> liquid: false;
+    in property <string> label;
+    out property <bool> dragging: touch.pressed && root.enabled;
+    out property <bool> has-focus: keys.has-focus;
+    private property <float> fraction: clamp((root.value - root.minimum) / max(0.0001, root.maximum - root.minimum), 0, 1);
+    private property <length> inset: 14px;
+    private property <length> travel: max(1px, root.width - 2 * root.inset);
+    private property <length> pull: root.liquid && root.dragging ? (touch.mouse-y - root.height / 2) * 0.22 / (1 + abs(touch.mouse-y - root.height / 2) / 24px) : 0px;
+    callback edited(float);
+    callback accepted(float);
+
+    pure function normalize(v: float) -> float {
+        return clamp(root.step > 0 ? root.minimum + round((v - root.minimum) / root.step) * root.step : v, root.minimum, max(root.minimum, root.maximum));
+    }
+    function change(v: float) {
+        let next = root.normalize(v);
+        if next != root.value { root.value = next; root.edited(next); }
+    }
+    function follow-pointer() {
+        root.change(root.minimum + clamp((touch.mouse-x - root.inset) / root.travel, 0, 1) * max(0, root.maximum - root.minimum));
+    }
+    public function increment() { if root.enabled { root.change(root.value + (root.step > 0 ? root.step : (root.maximum - root.minimum) / 100)); root.accepted(root.value); } }
+    public function decrement() { if root.enabled { root.change(root.value - (root.step > 0 ? root.step : (root.maximum - root.minimum) / 100)); root.accepted(root.value); } }
+    changed minimum => { root.value = root.normalize(root.value); }
+    changed maximum => { root.value = root.normalize(root.value); }
+    changed value => { if root.value != root.normalize(root.value) { root.value = root.normalize(root.value); } }
+    height: 40px; min-width: 100px;
+    opacity: root.enabled ? 1 : 0.45;
+    forward-focus: keys;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-value: root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.increment(); }
+    accessible-action-decrement => { root.decrement(); }
+    accessible-action-set-value(v) => { if root.enabled && v.is-float() { root.change(v.to-float()); root.accepted(root.value); } }
+    Rectangle {
+        x: root.inset; y: (root.height - self.height) / 2 + root.pull * 0.1;
+        width: root.travel;
+        height: root.liquid ? (root.dragging ? 12px : 14px) : 6px;
+        border-radius: self.height / 2;
+        background: SwagTheme.raised;
+        animate height { duration: root.animated ? 100ms : 0ms; easing: ease-out; }
+        Rectangle { x: 0px; y: 0px; width: parent.width * root.fraction; border-radius: parent.border-radius; background: root.liquid ? SwagTheme.accent.with-alpha(0.65) : SwagTheme.accent; }
+    }
+    Rectangle {
+        x: root.inset + root.travel * root.fraction - self.width / 2;
+        y: (root.height - self.height) / 2 + root.pull;
+        width: root.liquid && root.dragging ? 30px : 24px;
+        height: root.liquid && root.dragging ? 25px : 24px;
+        border-radius: self.height / 2;
+        background: root.liquid ? (root.dragging ? SwagTheme.white.with-alpha(0.93333333) : SwagTheme.light ? SwagTheme.white : SwagTheme.slider-thumb) : SwagTheme.accent;
+        border-width: root.has-focus ? 2px : 0px;
+        border-color: SwagTheme.focus;
+        animate width, height { duration: root.animated ? 100ms : 0ms; easing: ease-out; }
+        animate y { duration: root.animated ? (root.dragging ? 0ms : 160ms) : 0ms; easing: ease-out; }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { keys.focus(); root.follow-pointer(); }
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up { root.follow-pointer(); root.accepted(root.value); }
+        }
+        moved => { if self.pressed { root.follow-pointer(); } }
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.UpArrow { root.increment(); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow { root.decrement(); return accept; }
+            if event.text == Key.Home || event.text == Key.End { root.change(event.text == Key.Home ? root.minimum : root.maximum); root.accepted(root.value); return accept; }
+            return reject;
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help;
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.slider; value: root.value; number: root.value; field-enabled: root.enabled; restored(state) => { root.value = root.normalize(state.number); } }
+    }
+}
+
+export component liquid-slider inherits SwagSlider {
+    api-name: "liquid-slider";
+ liquid: true; }

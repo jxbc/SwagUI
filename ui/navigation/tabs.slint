@@ -1,0 +1,281 @@
+import { FormField } from "../forms/form.slint";
+import { SwagTheme } from "../core/theme.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+
+export component SwagTabs inherits Rectangle {
+    in property <string> state-key;
+    if root.state-key != "": FormField { state-key: root.state-key; number: root.current-index; restored(state) => { root.current-index = clamp(round(state.number), -1, root.tabs.length - 1); } }
+    in property <string> api-name: "SwagTabs";
+    in property <bool> api-help: true;
+
+    in property <[string]> tabs: ["Overview", "Activity", "Settings"];
+    in-out property <int> current-index: 0;
+    in property <bool> enabled: true;
+    in property <bool> animated: true;
+    in property <bool> jelly: false;
+    in property <length> jelly-blur: SwagTheme.jelly-blur;
+    in property <float> jelly-strength: 1;
+    in property <bool> liquid: root.jelly;
+    in property <float> scale: 1;
+    private property <float> effective-scale: max(0.1, root.scale);
+    private property <int> pressed-index: -1;
+    private property <bool> pointer-active: false;
+    private property <bool> pointer-moved: false;
+    private property <length> pointer-start-x;
+    private property <length> pointer-start-y;
+    private property <length> pointer-x;
+    private property <length> pointer-y;
+    private property <float> drag-origin;
+    private property <bool> tracking: root.liquid && root.enabled && root.pointer-active && root.tabs.length > 0;
+    out property <bool> dragging: root.tracking && root.pointer-moved;
+    private property <float> press-amount: root.liquid && root.enabled && root.pressed-index >= 0 ? 1 : 0;
+    callback selected(int);
+    private property <int> active-index: max(0, min(root.current-index, root.tabs.length - 1));
+    private property <bool> keyboard-navigation: false;
+    private property <length> tab-width: max(0px, root.width - 12px * root.effective-scale) / max(1, root.tabs.length);
+    private property <float> raw-index: root.drag-origin + (root.pointer-x - root.pointer-start-x) / max(root.tab-width, 1px);
+    private property <float> animated-index: root.active-index;
+    private property <float> indicator-index: root.tracking ? clamp(root.raw-index, 0.0, max(0, root.tabs.length - 1)) : root.animated-index;
+    private property <int> display-index: root.dragging ? round(root.indicator-index) : root.active-index;
+    private property <length> indicator-stretch: root.liquid && !root.tracking ? min(abs(root.indicator-index - root.active-index) * root.tab-width * 0.16, 18px * root.effective-scale) : 0px;
+    private property <length> force-x: (root.raw-index - clamp(root.raw-index, 0, max(0, root.tabs.length - 1))) * root.tab-width + (root.pointer-x - root.pointer-start-x) * 0.08;
+    private property <length> pull-x: root.dragging ? root.force-x * 0.45 / (1 + abs(root.force-x) / (32px * root.effective-scale)) * (root.jelly ? clamp(root.jelly-strength, 0, 2) : 1) : 0px;
+    private property <length> pull-y: root.dragging ? (root.pointer-y - root.pointer-start-y) * 0.45 / (1 + abs(root.pointer-y - root.pointer-start-y) / (32px * root.effective-scale)) * (root.jelly ? clamp(root.jelly-strength, 0, 2) : 1) : 0px;
+
+    animate animated-index { duration: root.animated ? (root.tracking || !root.animated ? 0ms : root.jelly ? 420ms : root.liquid ? 200ms : 240ms) : 0ms; easing: root.jelly ? cubic-bezier(0.18, 1.5, 0.35, 1) : root.liquid ? Easing.ease-out : Easing.ease-in-out; }
+    animate pull-x, pull-y { duration: root.animated ? (root.dragging ? 0ms : root.jelly ? 520ms : 180ms) : 0ms; easing: root.jelly ? cubic-bezier(0.18, 1.6, 0.35, 1) : Easing.ease-out; }
+    animate press-amount { duration: root.animated ? (root.jelly && root.pressed-index < 0 ? 420ms : 100ms) : 0ms; easing: root.jelly ? cubic-bezier(0.18, 1.5, 0.35, 1) : Easing.ease-out; }
+    changed enabled => { if !root.enabled { root.finish-pointer(true); root.pressed-index = -1; } }
+    changed tabs => { root.finish-pointer(true); root.pressed-index = -1; }
+    changed active-index => { if !root.tracking { root.animated-index = root.active-index; } }
+
+    function finish-pointer(cancelled: bool) {
+        if !root.pointer-active { return; }
+        let moved = root.pointer-moved || max(abs(root.pointer-x - root.pointer-start-x), abs(root.pointer-y - root.pointer-start-y)) > 3px * root.effective-scale;
+        let target = moved ? clamp(round(root.raw-index), 0, max(0, root.tabs.length - 1)) : root.pressed-index;
+        let commit = !cancelled && root.enabled && root.tabs.length > 0;
+        let original = root.active-index;
+        root.animated-index = clamp(root.raw-index, 0.0, max(0, root.tabs.length - 1));
+        root.pointer-active = false;
+        root.pointer-moved = false;
+        root.pressed-index = -1;
+        if commit {
+            root.current-index = target;
+            root.selected(target);
+        }
+        if !commit || target == original { root.animated-index = root.active-index; }
+    }
+
+    height: SwagTheme.control-height * root.effective-scale;
+    min-width: max(180px, root.tabs.length * 90px) * root.effective-scale;
+    border-radius: self.height / 2;
+    background: root.liquid ? transparent : SwagTheme.tabs-track;
+    opacity: root.liquid && !root.enabled ? 0.45 : 1;
+    accessible-role: tab-list;
+
+    if root.liquid: Rectangle {
+        x: 1px * root.press-amount * root.effective-scale + root.pull-x * 0.05;
+        y: 1px * root.press-amount * root.effective-scale + root.pull-y * 0.1;
+        width: parent.width - 2px * root.press-amount * root.effective-scale + abs(root.pull-x) * 0.12;
+        height: parent.height - 2px * root.press-amount * root.effective-scale + abs(root.pull-y) * 0.1;
+        border-radius: self.height / 2;
+        background: SwagTheme.light ? SwagTheme.black.with-alpha(0.04705882) : SwagTheme.white.with-alpha(0.09411765);
+        backdrop-blur: root.jelly ? 0px : 10px * root.effective-scale;
+    }
+
+    Rectangle {
+        visible: root.tabs.length > 0;
+        x: 6px * root.effective-scale + root.indicator-index * root.tab-width - (root.indicator-index > root.active-index ? root.indicator-stretch : 0px) - (root.jelly ? 5px : 1px) * root.press-amount * root.effective-scale;
+        y: (6px - root.press-amount * (root.jelly ? 9px : 1px)) * root.effective-scale;
+        width: root.tab-width + root.indicator-stretch + (root.jelly ? 10px : 2px) * root.press-amount * root.effective-scale;
+        height: root.height - 12px * root.effective-scale + (root.jelly ? 18px : 2px) * root.press-amount * root.effective-scale;
+        border-radius: self.height / 2;
+        background: root.liquid ? transparent : root.enabled ? SwagTheme.tabs-indicator : SwagTheme.muted;
+        animate background { duration: root.animated ? (root.liquid && root.pressed-index < 0 ? 160ms : 0ms) : 0ms; }
+        Rectangle {
+            x: min(root.pull-x, 0px) * 0.9 + max(root.pull-x, 0px) * 0.2;
+            y: min(root.pull-y, 0px) * 0.8 + max(root.pull-y, 0px) * 0.18;
+            width: parent.width + abs(root.pull-x) * 0.7;
+            height: parent.height + abs(root.pull-y) * 0.62;
+            border-radius: self.height / 2;
+            backdrop-blur: root.jelly && (root.press-amount > 0.001 || abs(root.pull-x) + abs(root.pull-y) > 0.01px) ? root.jelly-blur * root.effective-scale : 0px;
+        }
+        if root.liquid: Path {
+            clip: root.jelly;
+            private property <float> w: parent.width / (1px * root.effective-scale);
+            private property <float> h: parent.height / (1px * root.effective-scale);
+            private property <float> r: self.h / 2;
+            private property <float> px: root.pull-x / (1px * root.effective-scale);
+            private property <float> py: root.pull-y / (1px * root.effective-scale);
+            private property <float> left: min(self.px, 0) * 0.9 + max(self.px, 0) * 0.2;
+            private property <float> right: self.w + max(self.px, 0) * 0.9 + min(self.px, 0) * 0.2;
+            private property <float> top: min(self.py, 0) * 0.8 + max(self.py, 0) * 0.18;
+            private property <float> bottom: self.h + max(self.py, 0) * 0.8 + min(self.py, 0) * 0.18;
+            private property <float> center: (self.top + self.bottom) / 2;
+            x: -20px * root.effective-scale;
+            y: -20px * root.effective-scale;
+            width: parent.width + 40px * root.effective-scale;
+            height: parent.height + 40px * root.effective-scale;
+            viewbox-x: -20;
+            viewbox-y: -20;
+            viewbox-width: self.w + 40;
+            viewbox-height: self.h + 40;
+            fill: root.pressed-index >= 0 && root.enabled ? SwagTheme.white.with-alpha(root.jelly ? 0.1 : 0.34509804) : @linear-gradient(140deg, SwagTheme.white.with-alpha(0.21176471), SwagTheme.white.with-alpha(0.14117647));
+            stroke: SwagTheme.white.with-alpha(root.jelly && root.pressed-index >= 0 ? 0.32 : 0.1254902);
+            stroke-width: 1px * root.effective-scale;
+            animate fill { duration: root.animated ? (root.pressed-index >= 0 ? 0ms : 160ms) : 0ms; }
+            MoveTo { x: parent.r; y: parent.top; }
+            LineTo { x: parent.w - parent.r; y: parent.top; }
+            CubicTo {
+                control-1-x: parent.w - parent.r + (parent.right - parent.w + parent.r) * 0.552284; control-1-y: parent.top;
+                control-2-x: parent.right; control-2-y: parent.center - (parent.bottom - parent.top) * 0.27614;
+                x: parent.right; y: parent.center;
+            }
+            CubicTo {
+                control-1-x: parent.right; control-1-y: parent.center + (parent.bottom - parent.top) * 0.27614;
+                control-2-x: parent.w - parent.r + (parent.right - parent.w + parent.r) * 0.552284; control-2-y: parent.bottom;
+                x: parent.w - parent.r; y: parent.bottom;
+            }
+            LineTo { x: parent.r; y: parent.bottom; }
+            CubicTo {
+                control-1-x: parent.r - (parent.r - parent.left) * 0.552284; control-1-y: parent.bottom;
+                control-2-x: parent.left; control-2-y: parent.center + (parent.bottom - parent.top) * 0.27614;
+                x: parent.left; y: parent.center;
+            }
+            CubicTo {
+                control-1-x: parent.left; control-1-y: parent.center - (parent.bottom - parent.top) * 0.27614;
+                control-2-x: parent.r - (parent.r - parent.left) * 0.552284; control-2-y: parent.top;
+                x: parent.r; y: parent.top;
+            }
+            Close { }
+        }
+    }
+
+    for label[index] in root.tabs: tab-focus := FocusScope {
+        private property <bool> is-current: root.active-index == index;
+        x: 6px * root.effective-scale + index * root.tab-width;
+        y: 6px * root.effective-scale;
+        width: root.tab-width;
+        height: root.height - 12px * root.effective-scale;
+        enabled: root.enabled;
+        focus-on-tab-navigation: self.is-current;
+        focus-gained(reason) => {
+            if reason == FocusReason.tab-navigation { root.keyboard-navigation = true; }
+        }
+        accessible-role: tab;
+        accessible-label: label;
+        accessible-enabled: root.enabled;
+        accessible-item-index: index;
+        accessible-item-selectable: true;
+        accessible-item-selected: self.is-current;
+        changed is-current => {
+            if self.is-current && root.keyboard-navigation { self.focus(); }
+        }
+        accessible-action-default => {
+            root.keyboard-navigation = false;
+            root.current-index = index;
+            root.selected(index);
+        }
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == Key.Home || event.text == Key.End {
+                root.keyboard-navigation = true;
+                root.current-index = event.text == Key.Home ? 0 : event.text == Key.End ? root.tabs.length - 1 : Math.mod(root.active-index + (event.text == Key.RightArrow ? 1 : root.tabs.length - 1), root.tabs.length);
+                root.selected(root.current-index);
+                return accept;
+            }
+            if event.text == Key.Space || event.text == Key.Return {
+                if root.liquid && root.pressed-index >= 0 { return accept; }
+                let target = root.liquid ? root.active-index : index;
+                if root.liquid { root.pressed-index = target; }
+                root.current-index = target;
+                root.selected(target);
+                return accept;
+            }
+            return reject;
+        }
+        key-released(event) => {
+            if root.liquid && (event.text == Key.Space || event.text == Key.Return) {
+                root.pressed-index = -1;
+                return accept;
+            }
+            return reject;
+        }
+        focus-lost => { if root.pressed-index == index { root.pressed-index = -1; } }
+
+        Rectangle {
+            border-radius: self.height / 2;
+            background: root.enabled && abs(root.indicator-index - root.active-index) < 0.001 ? (root.liquid ? (touch.has-hover && !parent.is-current ? SwagTheme.white.with-alpha(0.03137255) : transparent) : touch.pressed ? SwagTheme.white.with-alpha(0.14901961) : touch.has-hover ? (parent.is-current ? SwagTheme.white.with-alpha(0.04705882) : SwagTheme.hover) : transparent) : transparent;
+            border-width: parent.has-focus && root.keyboard-navigation ? 1px * root.effective-scale : 0px;
+            border-color: SwagTheme.focus;
+            animate background { duration: root.animated ? SwagTheme.motion : 0ms; }
+
+            Text {
+                text: label;
+                color: !root.enabled ? SwagTheme.disabled-foreground : root.display-index == index || touch.has-hover ? SwagTheme.foreground : SwagTheme.secondary;
+                animate color { duration: root.animated ? SwagTheme.motion : 0ms; }
+                font-family: SwagTheme.font-family;
+                font-size: 14px * root.effective-scale;
+                font-weight: root.display-index == index ? 500 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+
+            touch := TouchArea {
+                enabled: root.enabled;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                        root.keyboard-navigation = false;
+                        if root.liquid {
+                            tab-focus.focus();
+                            let origin = root.indicator-index;
+                            root.drag-origin = origin;
+                            root.pointer-x = 6px * root.effective-scale + index * root.tab-width + self.mouse-x;
+                            root.pointer-y = 6px * root.effective-scale + self.mouse-y;
+                            root.pointer-start-x = root.pointer-x;
+                            root.pointer-start-y = root.pointer-y;
+                            root.pointer-moved = false;
+                            root.pointer-active = true;
+                            root.pressed-index = index;
+                            root.animated-index = origin;
+                        }
+                    }
+                    if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.pointer-active {
+                        root.pointer-x = 6px * root.effective-scale + index * root.tab-width + self.mouse-x;
+                        root.pointer-y = 6px * root.effective-scale + self.mouse-y;
+                        root.finish-pointer(false);
+                    }
+                    if event.kind == PointerEventKind.cancel { root.finish-pointer(true); }
+                }
+                moved => {
+                    if !root.liquid || !root.pointer-active { return; }
+                    root.pointer-x = 6px * root.effective-scale + index * root.tab-width + self.mouse-x;
+                    root.pointer-y = 6px * root.effective-scale + self.mouse-y;
+                    if !root.pointer-moved && max(abs(root.pointer-x - root.pointer-start-x), abs(root.pointer-y - root.pointer-start-y)) > 3px * root.effective-scale {
+                        root.pointer-moved = true;
+                    }
+                }
+                clicked => {
+                    if !root.liquid {
+                        root.keyboard-navigation = false;
+                        root.current-index = index;
+                        root.selected(index);
+                    }
+                }
+            }
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}
+
+export component liquid-tabs inherits SwagTabs {
+    api-name: "liquid-tabs";
+
+    liquid: true;
+}
+
+export component jelly-tabs inherits liquid-tabs {
+    api-name: "jelly-tabs";
+    jelly: true;
+}

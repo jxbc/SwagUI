@@ -1,0 +1,307 @@
+import { SwagFieldKind } from "../core/types.slint";
+import { FormField } from "form.slint";
+import { SwagTheme } from "../core/theme.slint";
+import { JellySurface } from "../core/jelly.slint";
+import { InputLogic } from "../core/logic.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagBadge } from "../feedback/badges.slint";
+import { MynaIcons } from "../icons.slint";
+import { ListView } from "std-widgets.slint";
+
+export component SwagSelect inherits VerticalLayout {
+    in property <string> name;
+    in property <string> state-key;
+    in property <bool> animated: true;
+    in property <string> api-name: "SwagSelect";
+    in property <bool> api-help: true;
+
+    in property <bool> compact: false;
+    in property <bool> rounded: root.compact;
+    in property <bool> leading-chevron: root.compact;
+    in property <bool> jelly: false;
+    in property <color> jelly-color: SwagTheme.jelly-surface;
+    in property <length> jelly-blur: 0px;
+    in property <float> jelly-strength: 1;
+    in property <length> field-height: root.compact ? 36px : SwagTheme.control-height;
+    in property <length> font-size: root.compact ? 14px : SwagTheme.font-size;
+    in property <length> horizontal-padding: root.compact ? 12px : 17px;
+
+    in property <string> label;
+    in property <string> placeholder: "Select an option";
+    in property <[string]> options;
+    in-out property <int> current-index: -1;
+    in-out property <[int]> selected-indices: [];
+    in property <bool> multiple: false;
+    in property <bool> show-badges: false;
+    private property <bool> badge-selection: root.multiple && root.show-badges && root.values.length > 0;
+    in property <bool> enabled: true;
+    in property <string> error;
+    private property <bool> has-selection: root.current-index >= 0 && root.current-index < root.options.length;
+    out property <string> value: root.has-selection ? root.options[root.current-index] : "";
+    out property <[string]> values: root.multiple ? (InputLogic.ready ? InputLogic.selection-values(root.options, root.selected-indices) : []) : (root.has-selection ? [root.value] : []);
+    out property <bool> open: menu.is-open;
+    out property <bool> has-focus: control-focus.has-focus || root.open;
+    private property <int> highlighted-index: 0;
+    private property <bool> interactive: root.enabled && root.options.length > 0 && (!root.multiple || InputLogic.ready);
+    callback selected(int);
+    callback selection-changed([int]);
+
+    public function show() {
+        if !root.interactive { return; }
+        root.highlighted-index = root.current-index >= 0 && root.current-index < root.options.length ? root.current-index : 0;
+        menu.show();
+    }
+
+    public function close() { menu.close(); }
+
+    public function choose(index: int) {
+        if !root.interactive || index < 0 || index >= root.options.length { return; }
+        if root.multiple {
+            root.selected-indices = InputLogic.toggle-selection(root.selected-indices, index, root.options.length);
+            root.selection-changed(root.selected-indices);
+        } else {
+            root.current-index = index;
+            root.close();
+            control-focus.focus();
+        }
+        root.selected(index);
+    }
+
+    changed enabled => { if !root.enabled { root.close(); } }
+    changed options => {
+        root.close();
+        if root.current-index >= root.options.length { root.current-index = -1; }
+    }
+
+    spacing: 8px;
+    alignment: start;
+    min-width: root.compact ? 100px : 160px;
+    horizontal-stretch: root.compact ? 0 : 1;
+    vertical-stretch: 0;
+    forward-focus: control-focus;
+
+    states [
+        compact-width when root.compact: {
+            preferred-width: max(100px, selection-label.preferred-width + 54px);
+        }
+    ]
+
+    if root.label != "": Text {
+        text: root.label;
+        color: SwagTheme.secondary;
+        font-family: SwagTheme.font-family;
+        font-size: 13px;
+    }
+
+    field := Rectangle {
+        height: root.badge-selection ? max(root.field-height, badge-flow.preferred-height + 20px) : root.field-height;
+        border-radius: root.rounded ? self.height / 2 : SwagTheme.radius;
+        border-width: root.jelly ? 0px : 1px;
+        border-color: root.error != "" ? SwagTheme.danger : !root.interactive ? SwagTheme.border : root.has-focus ? SwagTheme.input-focus-border : touch.has-hover ? SwagTheme.input-hover-border : SwagTheme.border;
+        background: root.jelly ? transparent : !root.interactive ? SwagTheme.disabled-surface : touch.has-hover ? SwagTheme.input-hover : root.compact ? SwagTheme.raised : SwagTheme.surface;
+        animate background, border-color { duration: root.animated ? SwagTheme.motion : 0ms; }
+        accessible-role: combobox;
+        accessible-label: root.label;
+        accessible-value: root.multiple ? root.values.length + " selected" : root.value;
+        accessible-enabled: root.interactive;
+        accessible-expandable: true;
+        accessible-expanded: root.open;
+        accessible-action-default => { root.show(); }
+
+        if root.jelly: JellySurface {
+            enabled: root.interactive; animated: root.animated;
+            hovered: touch.has-hover; pressed: touch.pressed;
+            pointer-x: touch.mouse-x; pointer-y: touch.mouse-y;
+            radius: field.border-radius; tint: root.jelly-color;
+            highlight: root.error != "" ? SwagTheme.danger : SwagTheme.jelly-highlight;
+            outline-strength: root.error != "" ? 0.7 : root.has-focus ? 0.32 : 0.08;
+            blur: root.jelly-blur; strength: root.jelly-strength;
+            opacity: root.interactive ? 1 : 0.45;
+        }
+        selection-label := Text {
+            visible: !root.badge-selection;
+            x: root.horizontal-padding + (root.leading-chevron ? 24px : 0px);
+            width: parent.width - self.x - root.horizontal-padding - (root.leading-chevron ? 0px : 26px);
+            height: 100%;
+            text: root.multiple ? (root.values.length == 0 ? root.placeholder : root.values.length == 1 ? root.values[0] : root.values.length + " selected") : root.has-selection ? root.value : root.placeholder;
+            color: !root.interactive ? SwagTheme.disabled-foreground : (root.multiple ? root.values.length > 0 : root.has-selection) ? SwagTheme.foreground : SwagTheme.placeholder;
+            font-family: SwagTheme.font-family;
+            font-size: root.font-size;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        badge-content := Rectangle {
+            visible: root.badge-selection;
+            x: 12px + (root.leading-chevron ? 24px : 0px);
+            y: (parent.height - self.height) / 2;
+            width: max(0px, parent.width - 56px);
+            height: badge-flow.preferred-height;
+            clip: true;
+            badge-flow := FlexboxLayout {
+                alignment: start;
+                cross-axis-alignment: start;
+                cross-axis-line-alignment: start;
+                spacing: 6px;
+                for option in root.values: SwagBadge {
+                    api-help: false;
+                    text: option;
+                    max-width: badge-content.width;
+                    opacity: root.interactive ? 1 : 0.45;
+                }
+            }
+        }
+        Image {
+            x: root.leading-chevron ? root.horizontal-padding : parent.width - root.horizontal-padding - 18px;
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            source: root.open ? MynaIcons.chevron-up : MynaIcons.chevron-down;
+            colorize: root.interactive ? SwagTheme.secondary : SwagTheme.disabled-foreground;
+            accessible-role: none;
+        }
+        touch := TouchArea {
+            enabled: root.interactive;
+            clicked => {
+                control-focus.focus();
+                if root.open { root.close(); } else { root.show(); }
+            }
+        }
+        control-focus := FocusScope {
+            enabled: root.interactive;
+            focus-on-click: false;
+            key-pressed(event) => {
+                if event.text == Key.Space || event.text == Key.Return || event.text == Key.DownArrow || event.text == Key.UpArrow {
+                    root.show();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+
+        menu := PopupWindow {
+            x: 0px;
+            y: field.height + 8px;
+            width: field.width;
+            height: min(5, root.options.length) * 40px + 12px;
+            close-policy: close-on-click-outside;
+
+            Rectangle {
+                background: SwagTheme.surface;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: SwagTheme.border;
+                clip: true;
+
+                menu-focus := FocusScope {
+                    init => { self.focus(); }
+                    capture-key-pressed(event) => {
+                        if event.text == Key.Escape || event.text == Key.Tab {
+                            root.close();
+                            control-focus.focus();
+                            return event.text == Key.Tab ? EventResult.reject : EventResult.accept;
+                        }
+                        if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Home || event.text == Key.End {
+                            root.highlighted-index = event.text == Key.Home ? 0 : event.text == Key.End ? root.options.length - 1 : Math.mod(root.highlighted-index + (event.text == Key.DownArrow ? 1 : root.options.length - 1), root.options.length);
+                            return accept;
+                        }
+                        if event.text == Key.Space || event.text == Key.Return {
+                            root.choose(root.highlighted-index);
+                            return accept;
+                        }
+                        return reject;
+                    }
+
+                    option-list := ListView {
+                        private property <int> active-row: root.highlighted-index;
+                        x: 6px;
+                        y: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height - 12px;
+                        horizontal-scrollbar-policy: always-off;
+                        init => { self.ensure-row-visible(root.highlighted-index, ScrollBehavior.instant); }
+                        changed active-row => { self.ensure-row-visible(self.active-row, ScrollBehavior.instant); }
+
+                        for option[index] in root.options: Rectangle {
+                            private property <bool> selected: root.multiple ? InputLogic.ready && InputLogic.selection-position(root.selected-indices, index) >= 0 : root.current-index == index;
+                            width: option-list.visible-width;
+                            height: 40px;
+                            border-radius: 8px;
+                            background: option-touch.pressed ? SwagTheme.muted : option-touch.has-hover ? SwagTheme.hover : root.highlighted-index == index ? SwagTheme.raised : transparent;
+                            animate background { duration: root.animated ? SwagTheme.motion : 0ms; }
+                            accessible-role: list-item;
+                            accessible-label: option;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: self.selected;
+                            accessible-action-default => { root.choose(index); }
+
+                            if root.multiple: Rectangle {
+                                x: 10px;
+                                y: 10px;
+                                width: 20px;
+                                height: 20px;
+                                border-radius: 6px;
+                                border-width: 1px;
+                                border-color: parent.selected ? SwagTheme.selected-border : SwagTheme.unchecked-border;
+                                background: parent.selected ? SwagTheme.accent : SwagTheme.surface;
+                                if parent.selected: Image {
+                                    x: 3px;
+                                    y: 3px;
+                                    width: 14px;
+                                    height: 14px;
+                                    source: MynaIcons.check;
+                                    colorize: SwagTheme.white;
+                                }
+                            }
+                            Text {
+                                x: root.multiple ? 40px : 12px;
+                                width: parent.width - self.x - (root.compact && !root.multiple ? 12px : 36px);
+                                height: 100%;
+                                text: option;
+                                color: SwagTheme.foreground;
+                                font-family: SwagTheme.font-family;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if !root.compact && !root.multiple && self.selected: Image {
+                                x: parent.width - 28px;
+                                y: 12px;
+                                width: 16px;
+                                height: 16px;
+                                source: MynaIcons.check;
+                                colorize: SwagTheme.info-highlight;
+                            }
+                            option-touch := TouchArea {
+                                enabled: root.interactive;
+                                pointer-event(event) => {
+                                    if event.kind == PointerEventKind.move { root.highlighted-index = index; }
+                                }
+                                clicked => { root.choose(index); }
+                            }
+                        }
+                    }
+                }
+            }
+
+    Rectangle { width: 100%; height: 100%; SwagApiHint { name: root.api-name; api-enabled: root.api-help; } }
+}
+
+        SwagApiHint { name: root.api-name; api-enabled: root.api-help;
+            if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: root.multiple ? SwagFieldKind.multi-select : SwagFieldKind.select; value: root.multiple ? "" : root.value; values: root.values; field-enabled: root.enabled; restored(state) => { let indices = InputLogic.selection-indices(root.options, state.values); if root.multiple { root.selected-indices = indices; } else { root.current-index = indices.length > 0 ? indices[0] : -1; }; } }
+        }
+}
+
+    if root.error != "": Text {
+        text: root.error;
+        color: SwagTheme.danger;
+        font-family: SwagTheme.font-family;
+        font-size: 12px;
+    }
+}
+
+export component SwagMultiSelect inherits SwagSelect {
+    api-name: "SwagMultiSelect";
+
+    multiple: true;
+    placeholder: "Select options";
+}

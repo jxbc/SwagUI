@@ -1,0 +1,108 @@
+import { SwagTheme } from "../core/theme.slint";
+import { SwagApiHint } from "tooltips.slint";
+
+export component SwagSpinner inherits Rectangle {
+    in property <string> api-name: "SwagSpinner";
+    in property <bool> api-help: true;
+
+    in property <bool> running: true;
+    in property <color> tint: SwagTheme.accent;
+    in property <length> stroke-width: 2px;
+    width: 24px; height: 24px;
+    accessible-role: progress-indicator;
+    if root.running && root.visible: Path {
+        private property <float> turn: mod(animation-tick(), 900ms) / 900ms;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: transparent;
+        stroke: root.tint;
+        stroke-width: root.stroke-width;
+        stroke-line-cap: round;
+        MoveTo { x: 12 - 9 * sin(-parent.turn * 360deg); y: 12 - 9 * cos(-parent.turn * 360deg); }
+        ArcTo { radius-x: 9; radius-y: 9; large-arc: true; sweep: true; x: 12 - 9 * sin(-(parent.turn + 0.72) * 360deg); y: 12 - 9 * cos(-(parent.turn + 0.72) * 360deg); }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}
+
+export component SwagProgress inherits Rectangle {
+    in property <bool> animated: true;
+    in property <string> api-name: "SwagProgress";
+    in property <bool> api-help: true;
+
+    in property <float> value: 0;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <bool> indeterminate: false;
+    in property <color> tint: SwagTheme.accent;
+    private property <float> fraction: clamp((root.value - root.minimum) / max(0.0001, root.maximum - root.minimum), 0, 1);
+    height: 6px; min-width: 80px;
+    border-radius: self.height / 2;
+    background: SwagTheme.raised;
+    clip: true;
+    accessible-role: progress-indicator;
+    accessible-value: root.indeterminate ? "" : root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    if !root.indeterminate: Rectangle {
+        x: 0px; y: 0px;
+        width: parent.width * root.fraction;
+        background: root.tint;
+        border-radius: parent.border-radius;
+        animate width { duration: root.animated ? SwagTheme.motion : 0ms; easing: ease-out; }
+    }
+    if root.indeterminate && root.visible: Rectangle {
+        private property <float> phase: mod(animation-tick(), 1400ms) / 1400ms;
+        x: (self.phase * 1.4 - 0.4) * parent.width;
+        width: parent.width * 0.4;
+        background: root.tint;
+        border-radius: parent.border-radius;
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}
+
+export component SwagCircularProgress inherits Rectangle {
+    in property <bool> animated: true;
+    in property <string> api-name: "SwagCircularProgress";
+    in property <bool> api-help: true;
+    in property <float> value: 0;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <color> tint: SwagTheme.accent;
+    in property <length> stroke-width: 4px;
+    private property <float> fraction: clamp((root.value - root.minimum) / max(0.0001, root.maximum - root.minimum), 0, 1);
+    private property <length> diameter: min(root.width, root.height);
+    private property <length> line-width: clamp(root.stroke-width, 0px, root.diameter);
+    width: 48px; height: 48px;
+    accessible-role: progress-indicator;
+    accessible-value: root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    animate fraction { duration: root.animated ? SwagTheme.motion : 0ms; easing: ease-out; }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.diameter; height: root.diameter;
+        border-radius: self.width / 2;
+        border-width: root.line-width;
+        border-color: SwagTheme.raised;
+    }
+    if root.fraction > 0 && root.diameter > 0px: Path {
+        private property <float> center: root.diameter / 2px;
+        private property <float> radius: (root.diameter - root.line-width) / 2px;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.diameter; height: root.diameter;
+        fit: preserve;
+        fill: transparent;
+        stroke: root.tint;
+        stroke-width: root.line-width;
+        stroke-line-cap: round;
+        MoveTo { x: parent.center; y: parent.center - parent.radius; }
+        ArcTo { radius-x: parent.radius; radius-y: parent.radius; sweep: true; x: parent.center + parent.radius * sin(root.fraction * 180deg); y: parent.center - parent.radius * cos(root.fraction * 180deg); }
+        ArcTo { radius-x: parent.radius; radius-y: parent.radius; sweep: true; x: parent.center + parent.radius * sin(root.fraction * 360deg); y: parent.center - parent.radius * cos(root.fraction * 360deg); }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}

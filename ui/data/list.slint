@@ -1,0 +1,64 @@
+import { SwagTheme } from "../core/theme.slint";
+import { SwagListItem } from "../core/types.slint";
+import { WidgetLogic } from "../core/logic.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { ListView } from "std-widgets.slint";
+
+export component SwagList inherits Rectangle {
+    in property <string> api-name: "SwagList";
+    in property <bool> api-help: true;
+
+    in property <[SwagListItem]> items;
+    in-out property <int> current-index: -1;
+    in property <bool> enabled: true;
+    in property <length> row-height: 64px;
+    callback selected(int, string);
+    callback activated(int, string);
+    public function choose(index: int) {
+        if !root.enabled || index < 0 || index >= root.items.length || root.items[index].disabled { return; }
+        root.current-index = index; root.selected(index, root.items[index].id);
+        list.ensure-row-visible(index, ScrollBehavior.instant);
+    }
+    height: 240px; min-width: 180px;
+    background: SwagTheme.surface; border-radius: SwagTheme.radius; border-width: 1px; border-color: SwagTheme.border; clip: true;
+    accessible-role: AccessibleRole.list;
+    forward-focus: keys;
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Home || event.text == Key.End {
+                root.choose(WidgetLogic.next-list(root.items, event.text == Key.Home || event.text == Key.End ? -1 : root.current-index, event.text == Key.UpArrow || event.text == Key.End ? -1 : 1)); return accept;
+            }
+            if event.text == Key.Return && root.current-index >= 0 && root.current-index < root.items.length && !root.items[root.current-index].disabled { root.activated(root.current-index, root.items[root.current-index].id); return accept; }
+            return reject;
+        }
+        list := ListView {
+            horizontal-scrollbar-policy: always-off;
+            for item[index] in root.items: Rectangle {
+                height: root.row-height;
+                background: root.current-index == index ? SwagTheme.selection : touch.has-hover && !item.disabled ? SwagTheme.hover : transparent;
+                accessible-role: list-item; accessible-label: item.title; accessible-enabled: root.enabled && !item.disabled;
+                accessible-item-selected: root.current-index == index;
+                accessible-action-default => { root.choose(index); }
+                HorizontalLayout {
+                    padding-left: 16px; padding-right: 16px; spacing: 12px;
+                    if item.icon.width > 0: Rectangle { width: 22px; Image { y: (parent.height - self.height) / 2; source: item.icon; width: 22px; height: 22px; colorize: root.current-index == index ? SwagTheme.selection-foreground : SwagTheme.secondary; } }
+                    VerticalLayout {
+                        alignment: center; spacing: 4px; horizontal-stretch: 1;
+                        Text { text: item.title; color: item.disabled ? SwagTheme.placeholder : root.current-index == index ? SwagTheme.selection-foreground : SwagTheme.foreground; font-family: SwagTheme.font-family; font-size: 14px; overflow: elide; }
+                        if item.description != "": Text { text: item.description; color: root.current-index == index ? SwagTheme.selection-foreground : SwagTheme.secondary; font-family: SwagTheme.font-family; font-size: 12px; overflow: elide; }
+                    }
+                    if item.meta != "": Text { text: item.meta; color: root.current-index == index ? SwagTheme.selection-foreground : SwagTheme.secondary; font-family: SwagTheme.font-family; font-size: 12px; vertical-alignment: center; }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: SwagTheme.border.with-alpha(0.5); }
+                touch := TouchArea {
+                    enabled: root.enabled && !item.disabled;
+                    clicked => { keys.focus(); root.choose(index); }
+                    double-clicked => { root.activated(index, item.id); }
+                }
+            }
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}

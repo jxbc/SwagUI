@@ -1,0 +1,98 @@
+import { SwagTheme } from "../core/theme.slint";
+import { InputLogic, WidgetLogic } from "../core/logic.slint";
+import { SwagTableRow } from "../core/types.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { MynaIcons } from "../icons.slint";
+import { ListView } from "std-widgets.slint";
+
+export component SwagTable inherits Rectangle {
+    in property <string> api-name: "SwagTable";
+    in property <bool> api-help: true;
+
+    in property <[string]> columns;
+    in property <[SwagTableRow]> rows;
+    in property <bool> enabled: true;
+    in property <bool> sortable: true;
+    in property <bool> sort-locally: true;
+    in property <length> row-height: 44px;
+    in-out property <int> current-index: -1;
+    in-out property <int> sort-column: -1;
+    in-out property <bool> sort-ascending: true;
+    private property <[int]> order: WidgetLogic.table-order(root.rows, root.sort-locally ? root.sort-column : -1, root.sort-ascending);
+    out property <[int]> row-order: root.order;
+    callback selected(int, string);
+    callback activated(int, string);
+    callback sort-changed(int, bool);
+    callback row-right-clicked(int, string, Point);
+    public function choose(index: int) {
+        if !root.enabled || index < 0 || index >= root.rows.length { return; }
+        root.current-index = index; root.selected(index, root.rows[index].id);
+        list.ensure-row-visible(InputLogic.selection-position(root.order, index), ScrollBehavior.instant);
+    }
+    public function sort-by(column: int, ascending: bool) {
+        if !root.enabled || !root.sortable || column < 0 || column >= root.columns.length { return; }
+        root.sort-column = column; root.sort-ascending = ascending; root.sort-changed(column, ascending);
+    }
+    height: 260px; min-width: 240px;
+    background: SwagTheme.surface; border-radius: SwagTheme.radius; border-width: 1px; border-color: SwagTheme.border; clip: true;
+    forward-focus: keys;
+    HorizontalLayout {
+        x: 0px; y: 0px; height: 40px;
+        for title[column] in root.columns: Rectangle {
+            width: root.width / max(1, root.columns.length);
+            background: SwagTheme.raised;
+            accessible-role: button; accessible-label: title; accessible-enabled: root.sortable && root.enabled;
+            accessible-action-default => { root.sort-by(column, root.sort-column == column ? !root.sort-ascending : true); }
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px; spacing: 6px;
+                Text { text: title; color: SwagTheme.secondary; font-family: SwagTheme.font-family; font-size: 12px; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                if root.sort-column == column: Rectangle { width: 14px; Image { y: (parent.height - self.height) / 2; source: root.sort-ascending ? MynaIcons.arrow-up : MynaIcons.arrow-down; width: 14px; height: 14px; colorize: SwagTheme.accent; } }
+            }
+            TouchArea { enabled: root.enabled && root.sortable; clicked => { root.sort-by(column, root.sort-column == column ? !root.sort-ascending : true); } }
+        }
+    }
+    keys := FocusScope {
+        y: 40px; height: root.height - 40px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if root.order.length == 0 { return reject; }
+            if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Home || event.text == Key.End {
+                let position = InputLogic.selection-position(root.order, root.current-index);
+                let next = event.text == Key.Home ? 0 : event.text == Key.End ? root.order.length - 1 : clamp(position + (event.text == Key.DownArrow ? 1 : -1), 0, root.order.length - 1);
+                root.choose(root.order[next]); return accept;
+            }
+            if event.text == Key.Return && root.current-index >= 0 && root.current-index < root.rows.length { root.activated(root.current-index, root.rows[root.current-index].id); return accept; }
+            return reject;
+        }
+        list := ListView {
+            horizontal-scrollbar-policy: always-off;
+            for source-index[index] in root.order: Rectangle {
+                private property <SwagTableRow> data: root.rows[source-index];
+                height: root.row-height;
+                background: root.current-index == source-index ? SwagTheme.selection : touch.has-hover ? SwagTheme.hover : transparent;
+                accessible-role: list-item; accessible-label: self.data.cells.length > 0 ? self.data.cells[0] : self.data.id;
+                accessible-item-selected: root.current-index == source-index;
+                accessible-action-default => { root.choose(source-index); }
+                HorizontalLayout {
+                    for title[column] in root.columns: Rectangle {
+                        width: root.width / max(1, root.columns.length);
+                        Text { x: 12px; width: max(0px, parent.width - 24px); text: column < root.rows[source-index].cells.length ? root.rows[source-index].cells[column] : ""; color: root.current-index == source-index ? SwagTheme.selection-foreground : SwagTheme.foreground; font-family: SwagTheme.font-family; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: SwagTheme.border.with-alpha(0.5); }
+                touch := TouchArea {
+                    enabled: root.enabled;
+                    clicked => { keys.focus(); root.choose(source-index); }
+                    double-clicked => { root.activated(source-index, parent.data.id); }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                            root.row-right-clicked(source-index, parent.data.id, { x: self.absolute-position.x - root.absolute-position.x + self.mouse-x, y: self.absolute-position.y - root.absolute-position.y + self.mouse-y });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}

@@ -42,6 +42,14 @@ SwagUI/
   ui/
     swag.slint
     icons.slint
+    buttons/
+    forms/
+    navigation/
+    overlays/
+    feedback/
+    data/
+    typography/
+    core/
   assets/
     fonts/
     icons/
@@ -53,15 +61,26 @@ SwagUI/
       ui/app-window.slint
       build.rs
       Cargo.toml
+  tests/gallery/
+    ui/
+    src/lib.rs
+    build.rs
+    Cargo.toml
 ```
 
 | Path | Purpose |
 | --- | --- |
 | `src/lib.rs` | Reusable input handlers, code highlighting, and optional file selection |
-| `ui/swag.slint` | Public components, theme, and shared types |
+| `ui/swag.slint` | Public exports; existing `@swagui` imports stay the same |
+| `ui/buttons`, `ui/forms`, `ui/navigation` | Buttons, form controls, and navigation components |
+| `ui/overlays`, `ui/feedback`, `ui/data`, `ui/typography` | Overlays, feedback, data displays, and text |
+| `ui/core` | Shared theme, types, callbacks, events, and Jelly surfaces |
 | `ui/icons.slint` | MynaUI icons |
 | `examples/quickstart` | Minimal application using SwagUI |
 | `examples/gallery` | Component gallery and phone preview |
+| `tests/gallery` | Test screens, compiled only when building tests or selecting this package |
+
+Run the gallery checks with `cargo test -p swag-ui-gallery --locked`. A normal `cargo build -p swag-ui-gallery` does not compile the test screens.
 
 ## Using SwagUI in your project
 

@@ -1,0 +1,191 @@
+import { SwagFieldKind, ButtonKind, ButtonSize } from "../core/types.slint";
+import { FormField } from "../forms/form.slint";
+import { SwagTheme } from "../core/theme.slint";
+import { JellySurface } from "../core/jelly.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagSpinner } from "../feedback/progress.slint";
+
+export component SwagButton inherits Rectangle {
+    in property <string> name;
+    in property <SwagFieldKind> form-kind: SwagFieldKind.custom;
+    in property <string> form-value: root.text;
+    in property <[string]> form-values;
+    in property <bool> animated: true;
+    in property <string> api-name: "SwagButton";
+    in property <bool> api-help: true;
+
+    in property <string> text;
+    in property <image> icon;
+    in property <ButtonKind> kind: solid;
+    in property <bool> jelly: root.kind == ButtonKind.jelly;
+    in property <color> jelly-color: root.kind == ButtonKind.solid ? (SwagTheme.light ? SwagTheme.solid-dark : SwagTheme.solid-light) : root.kind == ButtonKind.blue ? SwagTheme.accent : root.kind == ButtonKind.success ? SwagTheme.success-button : root.kind == ButtonKind.danger ? SwagTheme.danger-button : root.kind == ButtonKind.soft ? SwagTheme.soft : root.kind == ButtonKind.muted ? SwagTheme.muted : SwagTheme.jelly-surface;
+    in property <float> jelly-outline-strength: 0.08;
+    in property <length> jelly-blur: 0px;
+    in property <float> jelly-strength: 1;
+    in property <ButtonSize> size: regular;
+    in property <bool> enabled: true;
+    in property <bool> loading: false;
+    in property <string> tooltip;
+    in property <bool> freeze-show-on-move: SwagTheme.freeze-show-on-move;
+    in property <duration> tooltip-delay: SwagTheme.tooltip-delay;
+    in property <bool> hover-effect: true;
+    in property <bool> focus-effect: true;
+    in property <bool> press-effect: true;
+    in property <bool> compact: false;
+    in property <bool> flexible: root.jelly;
+    in property <bool> stretch: false;
+    in property <string> font-family: SwagTheme.font-family;
+    in property <length> font-size: root.size == ButtonSize.small ? 14px : SwagTheme.font-size;
+    in property <length> icon-spacing: root.size == ButtonSize.small ? 6px : 9px;
+    in property <LayoutAlignment> content-alignment: center;
+    out property <bool> has-focus: focus.has-focus;
+    out property <bool> has-hover: touch.has-hover;
+    out property <bool> pressed: root.interactive && (touch.pressed || root.key-down);
+    private property <bool> interactive: root.enabled && !root.loading;
+    private property <bool> key-down;
+    private property <bool> keyboard-focus;
+    private property <length> control-height: root.size == ButtonSize.small ? 36px : SwagTheme.control-height;
+    in property <length> icon-size: root.compact ? (root.size == ButtonSize.small ? 20px : 22px) : (root.size == ButtonSize.small ? 17px : 19px);
+    in property <length> horizontal-padding: root.flexible && !root.compact ? (root.size == ButtonSize.small ? 14px : 22px) : root.kind == ButtonKind.ghost ? (root.size == ButtonSize.small ? 4px : 6px) : root.compact ? 0px : root.size == ButtonSize.small ? 14px : 22px;
+    in property <color> foreground: !root.enabled ? SwagTheme.disabled-foreground : root.kind == ButtonKind.solid ? (SwagTheme.light ? SwagTheme.white : SwagTheme.solid-foreground) : root.kind == ButtonKind.blue ? SwagTheme.accent-foreground : SwagTheme.foreground;
+    callback clicked;
+
+    public function focus-from-keyboard() {
+        focus.focus();
+        root.keyboard-focus = true;
+    }
+
+    min-width: root.kind == ButtonKind.ghost ? content.min-width : root.compact ? root.control-height : content.min-width;
+    preferred-width: root.kind == ButtonKind.ghost ? content.preferred-width : root.compact ? root.control-height : root.flexible || root.size == ButtonSize.small ? content.preferred-width : max(140px, content.preferred-width);
+    horizontal-stretch: root.stretch ? 1 : root.flexible || root.kind == ButtonKind.ghost || root.size == ButtonSize.small ? 0 : 1;
+    height: root.kind == ButtonKind.ghost && !root.flexible ? root.icon-size + 2 * root.horizontal-padding : root.control-height;
+    border-radius: root.kind == ButtonKind.ghost ? SwagTheme.radius * 0.625 : min(SwagTheme.control-radius, self.height / 2);
+    border-width: root.jelly ? 0px : root.kind == ButtonKind.glass || root.kind == ButtonKind.success || root.kind == ButtonKind.danger || root.kind == ButtonKind.blue ? 1px : 0px;
+    border-color: !root.enabled ? SwagTheme.border : root.kind == ButtonKind.success ? @linear-gradient(100deg, SwagTheme.success-border, SwagTheme.success-highlight) : root.kind == ButtonKind.danger ? @linear-gradient(100deg, SwagTheme.danger-border, SwagTheme.danger-highlight) : root.kind == ButtonKind.blue ? @linear-gradient(100deg, SwagTheme.accent, SwagTheme.accent.brighter(0.35)) : (SwagTheme.light ? SwagTheme.border : SwagTheme.glass-border);
+    background: root.jelly ? transparent : root.kind == ButtonKind.ghost ? (root.enabled && root.hover-effect && touch.has-hover ? SwagTheme.raised : transparent) : !root.enabled ? SwagTheme.disabled-button : root.kind == ButtonKind.solid ? (SwagTheme.light ? SwagTheme.solid-dark : SwagTheme.solid-light) : root.kind == ButtonKind.soft ? SwagTheme.soft : root.kind == ButtonKind.muted ? SwagTheme.muted : root.kind == ButtonKind.success ? SwagTheme.success-button : root.kind == ButtonKind.danger ? SwagTheme.danger-button : root.kind == ButtonKind.blue ? SwagTheme.accent : @linear-gradient(110deg, SwagTheme.white.with-alpha(0.10980392), SwagTheme.white.with-alpha(0.16862745));
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.interactive;
+    accessible-action-default => { if root.interactive { root.clicked(); } }
+
+    animate background, border-color { duration: root.animated ? SwagTheme.motion : 0ms; }
+
+    states [
+        content-sized when !root.stretch && (root.flexible || root.compact || root.size == ButtonSize.small || root.kind == ButtonKind.ghost): {
+            max-width: root.preferred-width;
+        }
+    ]
+
+    if root.jelly: JellySurface {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        enabled: root.interactive; animated: root.animated;
+        hovered: root.hover-effect && touch.has-hover;
+        pressed: root.press-effect && root.pressed;
+        gestures-enabled: true;
+        pointer-x: root.key-down ? root.width / 2 : touch.mouse-x;
+        pointer-y: root.key-down ? root.height / 2 : touch.mouse-y;
+        radius: root.border-radius; tint: root.jelly-color;
+        outline-strength: root.jelly-outline-strength;
+        blur: root.jelly-blur; strength: root.jelly-strength;
+        opacity: root.enabled ? 1 : 0.45;
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        background: root.jelly || root.kind == ButtonKind.ghost ? transparent : root.pressed && root.press-effect ? (root.kind == ButtonKind.solid ? SwagTheme.black.with-alpha(0.15686275) : SwagTheme.white.with-alpha(0.14901961)) : touch.has-hover && root.enabled && root.hover-effect ? (root.kind == ButtonKind.solid ? SwagTheme.black.with-alpha(0.08627451) : SwagTheme.hover) : transparent;
+        animate background { duration: root.animated ? SwagTheme.motion : 0ms; }
+    }
+
+    content := HorizontalLayout {
+        opacity: root.loading ? 0 : 1;
+        padding-left: root.horizontal-padding;
+        padding-right: root.horizontal-padding;
+        spacing: root.icon-spacing;
+        alignment: root.content-alignment;
+
+        if root.icon.width > 0: Rectangle {
+            width: root.icon-size;
+            Image {
+                source: root.icon;
+                y: (parent.height - self.height) / 2;
+                width: root.icon-size;
+                height: root.icon-size;
+                colorize: root.foreground;
+                accessible-role: none;
+            }
+        }
+
+        if !root.compact: Text {
+            text: root.text;
+            color: root.foreground;
+            font-family: root.font-family;
+            font-size: root.font-size;
+            font-weight: 500;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    if root.loading: SwagSpinner { api-help: false;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.icon-size;
+        height: root.icon-size;
+        tint: root.foreground;
+    }
+
+    touch := TouchArea {
+        enabled: root.interactive;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down { root.keyboard-focus = false; }
+        }
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        enabled: root.interactive;
+        focus-on-click: false;
+        focus-gained(reason) => {
+            root.keyboard-focus = reason == FocusReason.tab-navigation;
+        }
+        focus-lost => { root.keyboard-focus = false; }
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.keyboard-focus = true;
+                if !root.key-down { root.key-down = true; }
+                return accept;
+            }
+            return reject;
+        }
+        key-released(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                if root.key-down {
+                    root.key-down = false;
+                    root.clicked();
+                }
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => { if !self.has-focus { root.key-down = false; } }
+    }
+
+    if root.has-focus && root.enabled && root.keyboard-focus && root.focus-effect: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: root.border-radius + 3px;
+        border-width: 1px;
+        border-color: SwagTheme.focus;
+        background: transparent;
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; text: root.tooltip; host-enabled: root.enabled; delay: root.tooltip-delay; freeze-show-on-move: root.freeze-show-on-move;
+        if root.name != "": FormField { name: root.name; kind: root.form-kind; value: root.form-value; values: root.form-values; field-enabled: root.enabled; }
+    }
+}

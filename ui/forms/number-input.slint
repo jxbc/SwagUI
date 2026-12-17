@@ -1,0 +1,82 @@
+import { SwagFieldKind } from "../core/types.slint";
+import { FormField } from "form.slint";
+import { SwagTheme } from "../core/theme.slint";
+import { WidgetLogic } from "../core/logic.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { MynaIcons } from "../icons.slint";
+
+export component SwagNumberInput inherits Rectangle {
+    in property <string> name;
+    in property <string> state-key;
+    in property <string> api-name: "SwagNumberInput";
+    in property <bool> api-help: true;
+
+    init => { root.value = root.normalized(root.value); }
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <int> decimals: 0;
+    in property <bool> enabled: true;
+    in property <bool> read-only: false;
+    in-out property <float> value: 0;
+    out property <bool> has-focus: editor.has-focus;
+    callback edited(float);
+    callback accepted(float);
+    private property <bool> dirty: false;
+    pure function normalized(v: float) -> float { return WidgetLogic.parse-number("", v, root.minimum, root.maximum, root.step); }
+    function assign(v: float) {
+        let next = root.normalized(v);
+        if next != root.value { root.value = next; root.edited(next); }
+        root.dirty = false;
+        editor.text = WidgetLogic.number-label(root.value, root.decimals);
+    }
+    public function increment() { if root.enabled && !root.read-only { root.assign((root.dirty ? WidgetLogic.parse-number(editor.text, root.value, root.minimum, root.maximum, root.step) : root.value) + root.step); } }
+    public function decrement() { if root.enabled && !root.read-only { root.assign((root.dirty ? WidgetLogic.parse-number(editor.text, root.value, root.minimum, root.maximum, root.step) : root.value) - root.step); } }
+    changed value => { if root.value != root.normalized(root.value) { root.value = root.normalized(root.value); } editor.text = WidgetLogic.number-label(root.value, root.decimals); }
+    changed minimum => { root.value = root.normalized(root.value); }
+    changed maximum => { root.value = root.normalized(root.value); }
+    height: SwagTheme.control-height; min-width: 140px;
+    background: SwagTheme.surface;
+    border-radius: SwagTheme.radius;
+    border-width: 1px;
+    border-color: root.has-focus ? SwagTheme.input-focus-border : SwagTheme.border;
+    opacity: root.enabled ? 1 : 0.45;
+    forward-focus: editor;
+    HorizontalLayout {
+        padding: 5px;
+        spacing: 4px;
+        Rectangle {
+            width: decrease.preferred-width;
+            decrease := SwagButton { api-help: false; y: (parent.height - self.height) / 2; text: "Decrease"; icon: MynaIcons.minus; compact: true; kind: ghost; size: small; enabled: root.enabled && !root.read-only && root.value > root.minimum; clicked => { root.decrement(); } }
+        }
+        editor := TextInput {
+            text: WidgetLogic.number-label(root.value, root.decimals);
+            color: SwagTheme.foreground;
+            font-family: SwagTheme.font-family;
+            font-size: SwagTheme.font-size;
+            horizontal-alignment: center; vertical-alignment: center;
+            horizontal-stretch: 1;
+            enabled: root.enabled;
+            read-only: root.read-only;
+            selection-background-color: SwagTheme.selection;
+            selection-foreground-color: SwagTheme.selection-foreground;
+            edited => { root.dirty = true; }
+            accepted => { root.assign(WidgetLogic.parse-number(self.text, root.value, root.minimum, root.maximum, root.step)); root.accepted(root.value); }
+            changed has-focus => { if !self.has-focus && root.dirty { root.assign(WidgetLogic.parse-number(self.text, root.value, root.minimum, root.maximum, root.step)); } }
+            key-pressed(event) => {
+                if event.text == Key.UpArrow { root.increment(); return accept; }
+                if event.text == Key.DownArrow { root.decrement(); return accept; }
+                return reject;
+            }
+        }
+        Rectangle {
+            width: increase.preferred-width;
+            increase := SwagButton { api-help: false; y: (parent.height - self.height) / 2; text: "Increase"; icon: MynaIcons.plus; compact: true; kind: ghost; size: small; enabled: root.enabled && !root.read-only && root.value < root.maximum; clicked => { root.increment(); } }
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help;
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.number; value: editor.text; number: WidgetLogic.parse-number(editor.text, root.value, root.minimum, root.maximum, root.step); field-enabled: root.enabled; restored(state) => { root.value = root.normalized(state.number); } }
+    }
+}

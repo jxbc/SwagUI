@@ -1,0 +1,69 @@
+import { SwagTheme } from "../core/theme.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { SwagDrawerEdge } from "../core/types.slint";
+import { MynaIcons } from "../icons.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component SwagDrawer inherits Rectangle {
+    in property <bool> animated: true;
+    in property <string> api-name: "SwagDrawer";
+    in property <bool> api-help: true;
+
+    in-out property <bool> open: false;
+    in property <SwagDrawerEdge> edge: right;
+    in property <length> panel-extent: 360px;
+    in property <length> panel-width: root.edge == SwagDrawerEdge.bottom ? root.width : root.panel-extent;
+    in property <bool> fit-content: root.edge == SwagDrawerEdge.bottom;
+    in property <bool> flush: true;
+    in property <length> edge-gap: root.flush ? 0px : 12px;
+    in property <color> outline-color: root.edge == SwagDrawerEdge.bottom ? SwagTheme.border.with-alpha(SwagTheme.border.alpha * 0.45) : SwagTheme.border;
+    out property <length> panel-height: panel.height;
+    out property <length> panel-y: panel.y;
+    out property <length> actual-panel-width: panel.width;
+    in property <string> title;
+    in property <bool> dismiss-on-backdrop: true;
+    private property <float> reveal: root.open ? 1 : 0;
+    callback opened;
+    callback closed;
+    public function close() { root.open = false; }
+    changed open => { if root.open { keys.focus(); root.opened(); } else { root.closed(); } }
+    animate reveal { duration: root.animated ? (SwagTheme.motion * 1.5) : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    width: 100%; height: 100%; z: 3;
+    visible: root.open || root.reveal > 0;
+    clip: true;
+    Rectangle { background: SwagTheme.black; opacity: root.reveal * 0.45; }
+    TouchArea { clicked => { if root.dismiss-on-backdrop { root.close(); } } scroll-event => { return accept; } }
+    keys := FocusScope {
+        enabled: root.open;
+        capture-key-pressed(event) => { if event.text == Key.Escape { root.close(); return accept; } return reject; }
+        panel := Rectangle {
+            width: clamp(root.panel-width, 0px, max(0px, root.width - 2 * root.edge-gap));
+            height: root.edge == SwagDrawerEdge.bottom ? min(root.fit-content ? body.preferred-height + 88px : root.panel-extent, max(0px, root.height - max(24px, 2 * root.edge-gap))) : max(0px, root.height - 2 * root.edge-gap);
+            x: root.edge == SwagDrawerEdge.left ? root.edge-gap - (self.width + root.edge-gap) * (1 - root.reveal) : root.edge == SwagDrawerEdge.right ? root.width - (self.width + root.edge-gap) * root.reveal : (root.width - self.width) / 2;
+            y: root.edge == SwagDrawerEdge.bottom ? root.height - (self.height + root.edge-gap) * root.reveal : root.edge-gap;
+            border-radius: root.flush ? 0px : SwagTheme.radius * 1.5; border-width: root.flush ? 0px : 1px; border-color: root.outline-color; background: SwagTheme.surface; clip: true;
+            TouchArea { scroll-event => { return accept; } }
+            VerticalLayout {
+                padding: 20px; spacing: 16px;
+                HorizontalLayout {
+                    height: 32px;
+                    Text { text: root.title; color: SwagTheme.foreground; font-family: SwagTheme.font-family; font-size: 20px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    SwagButton { api-help: false; text: "Close"; icon: MynaIcons.x; compact: true; kind: ghost; size: small; clicked => { root.close(); } }
+                }
+                ScrollView {
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, body.preferred-height);
+                    body := VerticalLayout { padding: 8px; spacing: 16px; alignment: start; @children }
+                }
+            }
+
+            SwagApiHint { name: root.api-name; api-enabled: root.api-help; height: min(64px, parent.height); }
+}
+    }
+}
+
+export component SwagBottomSheet inherits SwagDrawer {
+    api-name: "SwagBottomSheet";
+ edge: bottom; }

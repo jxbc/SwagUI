@@ -1,0 +1,244 @@
+import { SwagTheme } from "theme.slint";
+
+export component JellyPulse inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <duration> duration: 580ms;
+    out property <bool> running: false;
+    out property <float> progress: root.running ? min(1, (animation-tick() - root.started) / (root.duration > 0ms ? root.duration : 1ms)) : 1;
+    private property <duration> started;
+    width: 0px; height: 0px;
+    public function play() {
+        if !root.enabled { return; }
+        root.started = animation-tick();
+        root.running = true;
+        finish.start();
+        finish.restart();
+    }
+    public function stop() { finish.stop(); root.running = false; }
+    changed enabled => { if !root.enabled { root.stop(); } }
+    finish := Timer { interval: root.duration; running: false; triggered => { finish.stop(); root.running = false; } }
+}
+
+component JellyContour inherits Path {
+    clip: true;
+    in property <length> surface-width;
+    in property <length> surface-height;
+    in property <length> radius;
+    in property <length> point-x;
+    in property <length> point-y;
+    in property <length> click-x;
+    in property <length> click-y;
+    in property <float> pressure;
+    in property <float> strength: 1;
+    in property <bool> wave-active;
+    in property <float> wave-progress;
+    in property <float> wave-variation: 0.5;
+    in property <length> hover-span;
+    in property <length> tug-x;
+    in property <length> tug-y;
+    in property <length> top-pull;
+    in property <length> right-pull;
+    in property <length> bottom-pull;
+    in property <length> left-pull;
+    private property <float> l: 16;
+    private property <float> t: 16;
+    private property <float> r: 16 + root.surface-width / 1px;
+    private property <float> b: 16 + root.surface-height / 1px;
+    private property <float> radius-value: max(0, min(root.radius / 1px, min(root.r - root.l, root.b - root.t) / 2));
+    function wave(x: float, y: float) -> float {
+        if !root.wave-active { return 0; }
+        let dx = x - 16 - root.click-x / 1px;
+        let dy = y - 16 - root.click-y / 1px;
+        let distance = sqrt(dx * dx + dy * dy);
+        let reach = max(root.surface-width, root.surface-height) / 1px * 1.2;
+        let phase = (root.wave-progress - distance / max(1, reach) * 0.54) / 0.46;
+        if phase <= 0 || phase >= 1 { return 0; }
+        let primary = sin(phase * 360deg) * 0.84;
+        let secondary = sin(phase * (480deg + root.wave-variation * 120deg) + root.wave-variation * 60deg) * 0.16;
+        return (primary + secondary) * sin(phase * 180deg) * (1 - root.wave-progress * 0.35) * root.strength * (3.4 + root.wave-variation * 0.4);
+    }
+    private property <[float]> top-wave: [root.wave(root.l, root.t), root.wave(root.l + (root.r - root.l) * 0.125, root.t), root.wave(root.l + (root.r - root.l) * 0.25, root.t), root.wave(root.l + (root.r - root.l) * 0.375, root.t), root.wave(root.l + (root.r - root.l) * 0.5, root.t), root.wave(root.l + (root.r - root.l) * 0.625, root.t), root.wave(root.l + (root.r - root.l) * 0.75, root.t), root.wave(root.l + (root.r - root.l) * 0.875, root.t), root.wave(root.r, root.t)];
+    private property <[float]> bottom-wave: [root.wave(root.l, root.b), root.wave(root.l + (root.r - root.l) * 0.125, root.b), root.wave(root.l + (root.r - root.l) * 0.25, root.b), root.wave(root.l + (root.r - root.l) * 0.375, root.b), root.wave(root.l + (root.r - root.l) * 0.5, root.b), root.wave(root.l + (root.r - root.l) * 0.625, root.b), root.wave(root.l + (root.r - root.l) * 0.75, root.b), root.wave(root.l + (root.r - root.l) * 0.875, root.b), root.wave(root.r, root.b)];
+    function sampled-wave(x: float, y: float) -> float {
+        let u = clamp((x - root.l) / max(1, root.r - root.l) * 8, 0, 8);
+        let index = min(7, floor(u));
+        let mix = u - index;
+        let top = root.top-wave[index] * (1 - mix) + root.top-wave[index + 1] * mix;
+        let bottom = root.bottom-wave[index] * (1 - mix) + root.bottom-wave[index + 1] * mix;
+        let v = clamp((y - root.t) / max(1, root.b - root.t), 0, 1);
+        return top * (1 - v) + bottom * v;
+    }
+    function dx(x: float, y: float) -> float {
+        let u = clamp((x - root.l) / max(1, root.r - root.l), 0, 1);
+        let v = clamp((y - root.t) / max(1, root.b - root.t), 0, 1);
+        let side = max(0, 1 - abs(y - 16 - root.point-y / 1px) / max(1, (root.b - root.t) / 2));
+        let local = max(0, 1 - abs(y - 16 - root.click-y / 1px) / max(24, root.surface-height / 1px));
+        return x + (root.left-pull / 1px * (1 - u) + root.right-pull / 1px * u) * side + root.pressure * root.strength * local * local * (0.5 - u) * 2 + root.sampled-wave(x, y) * (u * 2 - 1) * 0.4 + root.tug-x / 1px * (0.18 + 0.65 * (root.tug-x >= 0px ? u : 1 - u)) + root.tug-y / 1px * (v - 0.5) * 0.18;
+    }
+    function dy(x: float, y: float) -> float {
+        let v = clamp((y - root.t) / max(1, root.b - root.t), 0, 1);
+        let hover = max(0, 1 - abs(x - 16 - root.point-x / 1px) / max(1, root.hover-span > 0px ? root.hover-span / 1px : (root.r - root.l) / 2));
+        let local = max(0, 1 - abs(x - 16 - root.click-x / 1px) / max(24, root.surface-height / 1px * 0.85));
+        let dent = local * local * (3 - 2 * local) * root.pressure * root.strength;
+        let u = clamp((x - root.l) / max(1, root.r - root.l), 0, 1);
+        return y + (root.top-pull / 1px * (1 - v) + root.bottom-pull / 1px * v) * hover + dent * (0.5 - v) * 3.5 + root.sampled-wave(x, y) * (v * 2 - 1) + root.tug-y / 1px * (0.18 + 0.65 * (root.tug-y >= 0px ? v : 1 - v)) + root.tug-x / 1px * (u - 0.5) * (v * 2 - 1) * 0.12;
+    }
+    function ex(u: float) -> float { return root.l + root.radius-value + (root.r - root.l - 2 * root.radius-value) * u; }
+    function ey(v: float) -> float { return root.t + root.radius-value + (root.b - root.t - 2 * root.radius-value) * v; }
+    x: -16px; y: -16px;
+    width: root.surface-width + 32px; height: root.surface-height + 32px;
+    fit: preserve;
+    MoveTo { x: root.dx(root.l + root.radius-value, root.t); y: root.dy(root.l + root.radius-value, root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.041667), root.t); control-1-y: root.dy(root.ex(0.041667), root.t); control-2-x: root.dx(root.ex(0.083333), root.t); control-2-y: root.dy(root.ex(0.083333), root.t); x: root.dx(root.ex(0.125000), root.t); y: root.dy(root.ex(0.125000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.166667), root.t); control-1-y: root.dy(root.ex(0.166667), root.t); control-2-x: root.dx(root.ex(0.208333), root.t); control-2-y: root.dy(root.ex(0.208333), root.t); x: root.dx(root.ex(0.250000), root.t); y: root.dy(root.ex(0.250000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.291667), root.t); control-1-y: root.dy(root.ex(0.291667), root.t); control-2-x: root.dx(root.ex(0.333333), root.t); control-2-y: root.dy(root.ex(0.333333), root.t); x: root.dx(root.ex(0.375000), root.t); y: root.dy(root.ex(0.375000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.416667), root.t); control-1-y: root.dy(root.ex(0.416667), root.t); control-2-x: root.dx(root.ex(0.458333), root.t); control-2-y: root.dy(root.ex(0.458333), root.t); x: root.dx(root.ex(0.500000), root.t); y: root.dy(root.ex(0.500000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.541667), root.t); control-1-y: root.dy(root.ex(0.541667), root.t); control-2-x: root.dx(root.ex(0.583333), root.t); control-2-y: root.dy(root.ex(0.583333), root.t); x: root.dx(root.ex(0.625000), root.t); y: root.dy(root.ex(0.625000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.666667), root.t); control-1-y: root.dy(root.ex(0.666667), root.t); control-2-x: root.dx(root.ex(0.708333), root.t); control-2-y: root.dy(root.ex(0.708333), root.t); x: root.dx(root.ex(0.750000), root.t); y: root.dy(root.ex(0.750000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.791667), root.t); control-1-y: root.dy(root.ex(0.791667), root.t); control-2-x: root.dx(root.ex(0.833333), root.t); control-2-y: root.dy(root.ex(0.833333), root.t); x: root.dx(root.ex(0.875000), root.t); y: root.dy(root.ex(0.875000), root.t); }
+    CubicTo { control-1-x: root.dx(root.ex(0.916667), root.t); control-1-y: root.dy(root.ex(0.916667), root.t); control-2-x: root.dx(root.ex(0.958333), root.t); control-2-y: root.dy(root.ex(0.958333), root.t); x: root.dx(root.ex(1.000000), root.t); y: root.dy(root.ex(1.000000), root.t); }
+    CubicTo { control-1-x: root.dx(root.r - root.radius-value * 0.447716, root.t); control-1-y: root.dy(root.r - root.radius-value * 0.447716, root.t); control-2-x: root.dx(root.r, root.t + root.radius-value * 0.447716); control-2-y: root.dy(root.r, root.t + root.radius-value * 0.447716); x: root.dx(root.r, root.t + root.radius-value); y: root.dy(root.r, root.t + root.radius-value); }
+    CubicTo { control-1-x: root.dx(root.r, root.ey(0.083333)); control-1-y: root.dy(root.r, root.ey(0.083333)); control-2-x: root.dx(root.r, root.ey(0.166667)); control-2-y: root.dy(root.r, root.ey(0.166667)); x: root.dx(root.r, root.ey(0.250000)); y: root.dy(root.r, root.ey(0.250000)); }
+    CubicTo { control-1-x: root.dx(root.r, root.ey(0.333333)); control-1-y: root.dy(root.r, root.ey(0.333333)); control-2-x: root.dx(root.r, root.ey(0.416667)); control-2-y: root.dy(root.r, root.ey(0.416667)); x: root.dx(root.r, root.ey(0.500000)); y: root.dy(root.r, root.ey(0.500000)); }
+    CubicTo { control-1-x: root.dx(root.r, root.ey(0.583333)); control-1-y: root.dy(root.r, root.ey(0.583333)); control-2-x: root.dx(root.r, root.ey(0.666667)); control-2-y: root.dy(root.r, root.ey(0.666667)); x: root.dx(root.r, root.ey(0.750000)); y: root.dy(root.r, root.ey(0.750000)); }
+    CubicTo { control-1-x: root.dx(root.r, root.ey(0.833333)); control-1-y: root.dy(root.r, root.ey(0.833333)); control-2-x: root.dx(root.r, root.ey(0.916667)); control-2-y: root.dy(root.r, root.ey(0.916667)); x: root.dx(root.r, root.ey(1.000000)); y: root.dy(root.r, root.ey(1.000000)); }
+    CubicTo { control-1-x: root.dx(root.r, root.b - root.radius-value * 0.447716); control-1-y: root.dy(root.r, root.b - root.radius-value * 0.447716); control-2-x: root.dx(root.r - root.radius-value * 0.447716, root.b); control-2-y: root.dy(root.r - root.radius-value * 0.447716, root.b); x: root.dx(root.r - root.radius-value, root.b); y: root.dy(root.r - root.radius-value, root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.958333), root.b); control-1-y: root.dy(root.ex(0.958333), root.b); control-2-x: root.dx(root.ex(0.916667), root.b); control-2-y: root.dy(root.ex(0.916667), root.b); x: root.dx(root.ex(0.875000), root.b); y: root.dy(root.ex(0.875000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.833333), root.b); control-1-y: root.dy(root.ex(0.833333), root.b); control-2-x: root.dx(root.ex(0.791667), root.b); control-2-y: root.dy(root.ex(0.791667), root.b); x: root.dx(root.ex(0.750000), root.b); y: root.dy(root.ex(0.750000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.708333), root.b); control-1-y: root.dy(root.ex(0.708333), root.b); control-2-x: root.dx(root.ex(0.666667), root.b); control-2-y: root.dy(root.ex(0.666667), root.b); x: root.dx(root.ex(0.625000), root.b); y: root.dy(root.ex(0.625000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.583333), root.b); control-1-y: root.dy(root.ex(0.583333), root.b); control-2-x: root.dx(root.ex(0.541667), root.b); control-2-y: root.dy(root.ex(0.541667), root.b); x: root.dx(root.ex(0.500000), root.b); y: root.dy(root.ex(0.500000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.458333), root.b); control-1-y: root.dy(root.ex(0.458333), root.b); control-2-x: root.dx(root.ex(0.416667), root.b); control-2-y: root.dy(root.ex(0.416667), root.b); x: root.dx(root.ex(0.375000), root.b); y: root.dy(root.ex(0.375000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.333333), root.b); control-1-y: root.dy(root.ex(0.333333), root.b); control-2-x: root.dx(root.ex(0.291667), root.b); control-2-y: root.dy(root.ex(0.291667), root.b); x: root.dx(root.ex(0.250000), root.b); y: root.dy(root.ex(0.250000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.208333), root.b); control-1-y: root.dy(root.ex(0.208333), root.b); control-2-x: root.dx(root.ex(0.166667), root.b); control-2-y: root.dy(root.ex(0.166667), root.b); x: root.dx(root.ex(0.125000), root.b); y: root.dy(root.ex(0.125000), root.b); }
+    CubicTo { control-1-x: root.dx(root.ex(0.083333), root.b); control-1-y: root.dy(root.ex(0.083333), root.b); control-2-x: root.dx(root.ex(0.041667), root.b); control-2-y: root.dy(root.ex(0.041667), root.b); x: root.dx(root.ex(0.000000), root.b); y: root.dy(root.ex(0.000000), root.b); }
+    CubicTo { control-1-x: root.dx(root.l + root.radius-value * 0.447716, root.b); control-1-y: root.dy(root.l + root.radius-value * 0.447716, root.b); control-2-x: root.dx(root.l, root.b - root.radius-value * 0.447716); control-2-y: root.dy(root.l, root.b - root.radius-value * 0.447716); x: root.dx(root.l, root.b - root.radius-value); y: root.dy(root.l, root.b - root.radius-value); }
+    CubicTo { control-1-x: root.dx(root.l, root.ey(0.916667)); control-1-y: root.dy(root.l, root.ey(0.916667)); control-2-x: root.dx(root.l, root.ey(0.833333)); control-2-y: root.dy(root.l, root.ey(0.833333)); x: root.dx(root.l, root.ey(0.750000)); y: root.dy(root.l, root.ey(0.750000)); }
+    CubicTo { control-1-x: root.dx(root.l, root.ey(0.666667)); control-1-y: root.dy(root.l, root.ey(0.666667)); control-2-x: root.dx(root.l, root.ey(0.583333)); control-2-y: root.dy(root.l, root.ey(0.583333)); x: root.dx(root.l, root.ey(0.500000)); y: root.dy(root.l, root.ey(0.500000)); }
+    CubicTo { control-1-x: root.dx(root.l, root.ey(0.416667)); control-1-y: root.dy(root.l, root.ey(0.416667)); control-2-x: root.dx(root.l, root.ey(0.333333)); control-2-y: root.dy(root.l, root.ey(0.333333)); x: root.dx(root.l, root.ey(0.250000)); y: root.dy(root.l, root.ey(0.250000)); }
+    CubicTo { control-1-x: root.dx(root.l, root.ey(0.166667)); control-1-y: root.dy(root.l, root.ey(0.166667)); control-2-x: root.dx(root.l, root.ey(0.083333)); control-2-y: root.dy(root.l, root.ey(0.083333)); x: root.dx(root.l, root.ey(0.000000)); y: root.dy(root.l, root.ey(0.000000)); }
+    CubicTo { control-1-x: root.dx(root.l, root.t + root.radius-value * 0.447716); control-1-y: root.dy(root.l, root.t + root.radius-value * 0.447716); control-2-x: root.dx(root.l + root.radius-value * 0.447716, root.t); control-2-y: root.dy(root.l + root.radius-value * 0.447716, root.t); x: root.dx(root.l + root.radius-value, root.t); y: root.dy(root.l + root.radius-value, root.t); }
+    Close { }
+}
+
+export component JellySurface inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> animated: true;
+    in property <bool> hovered;
+    in property <bool> pressed;
+    in property <bool> gestures-enabled: false;
+    in property <bool> outset: false;
+    in property <length> pointer-x: root.width / 2;
+    in property <length> pointer-y: root.height / 2;
+    in property <length> radius: root.height / 2;
+    in property <color> tint: SwagTheme.jelly-surface;
+    in property <color> highlight: SwagTheme.jelly-highlight;
+    in property <length> blur: 0px;
+    in property <float> strength: 1;
+    in property <float> outline-strength: 0.08;
+    private property <float> hover-amount: root.enabled && root.hovered ? 1 : 0;
+    private property <float> pressure: root.enabled && root.pressed ? 1 : 0;
+    private property <float> indentation: max(root.pressure, pulse.running ? sin(min(1, pulse.progress / 0.24) * 180deg) * 0.9 : 0);
+    private property <length> click-x: root.width / 2;
+    private property <length> click-y: root.height / 2;
+    private property <float> wave-variation: 0.5;
+    private property <float> pulse-power: 1;
+    private property <bool> repeat-ready: false;
+    private property <length> pull-x;
+    private property <length> pull-y;
+    private property <length> release-x;
+    private property <length> release-y;
+    private property <length> last-pointer-x: root.width / 2;
+    private property <length> last-pointer-y: root.height / 2;
+    private property <float> spring: recoil.running ? cos(recoil.progress * (720deg + root.wave-variation * 60deg)) * (1 - recoil.progress) * (1 - recoil.progress) : 0;
+    private property <length> tug-x: clamp((root.pressed ? root.pull-x : root.release-x * root.spring) * clamp(root.strength, 0, 2), -16px, 16px);
+    private property <length> tug-y: clamp((root.pressed ? root.pull-y : root.release-y * root.spring) * clamp(root.strength, 0, 2), -16px, 16px);
+    private property <length> px: root.hovered || root.pressed ? clamp(root.pointer-x, 0px, root.width) : root.last-pointer-x;
+    private property <length> py: root.hovered || root.pressed ? clamp(root.pointer-y, 0px, root.height) : root.last-pointer-y;
+    private property <length> glow-radius: max(root.height * 1.7, root.width * 0.45);
+    private property <length> glow-x: root.px + 16px;
+    private property <length> glow-y: root.py + 16px;
+    private property <float> flash: pulse.running ? (1 - pulse.progress) * (1 - pulse.progress) * (1 - pulse.progress) : 0;
+    private property <length> effect: root.hover-amount * 3 * clamp(root.strength, 0, 2) * 1px;
+    private property <length> top-pull: -root.effect * (root.outset ? 0.45 + 0.55 * (1 - root.py / max(1px, root.height)) : max(0, 1 - root.py / 26px));
+    private property <length> right-pull: root.effect * max(0, 1 - (root.width - root.px) / 26px);
+    private property <length> bottom-pull: root.effect * (root.outset ? 0.45 + 0.55 * root.py / max(1px, root.height) : max(0, 1 - (root.height - root.py) / 26px));
+    private property <length> left-pull: -root.effect * max(0, 1 - root.px / 26px);
+    animate hover-amount { duration: root.enabled && root.animated ? 140ms : 0ms; }
+    animate pressure { duration: root.enabled && root.animated ? (root.pressed ? 90ms : 120ms) : 0ms; easing: ease-out; }
+    changed pressed => {
+        if root.enabled && root.pressed {
+            let repeat = root.gestures-enabled && root.repeat-ready && max(abs(root.px - root.click-x), abs(root.py - root.click-y)) <= 8px;
+            root.pulse-power = repeat ? min(1.8, root.pulse-power + 0.5) : 1;
+            recoil.stop();
+            root.pull-x = 0px;
+            root.pull-y = 0px;
+            root.click-x = root.px;
+            root.click-y = root.py;
+            root.last-pointer-x = root.px;
+            root.last-pointer-y = root.py;
+            root.wave-variation = mod(root.wave-variation + 0.618034 + root.px / 1px * 0.017 + root.py / 1px * 0.013, 1);
+            pulse.play();
+            if root.gestures-enabled && root.animated {
+                root.repeat-ready = true;
+                repeat-window.start();
+                repeat-window.restart();
+            }
+        } else if !root.pressed && root.gestures-enabled && max(abs(root.pull-x), abs(root.pull-y)) > 0.1px {
+            root.release-x = root.pull-x;
+            root.release-y = root.pull-y;
+            root.pulse-power = min(1.9, root.pulse-power + max(abs(root.pull-x), abs(root.pull-y)) / 18px);
+            recoil.play();
+            pulse.play();
+        }
+    }
+    function update-pull() {
+        if !root.enabled || !root.pressed || !root.gestures-enabled { return; }
+        let dx = root.pointer-x - root.click-x;
+        let dy = root.pointer-y - root.click-y;
+        if max(abs(dx), abs(dy)) <= 3px { root.pull-x = 0px; root.pull-y = 0px; return; }
+        root.repeat-ready = false;
+        repeat-window.stop();
+        root.pull-x = dx * 0.22 / (1 + abs(dx) / 60px);
+        root.pull-y = dy * 0.22 / (1 + abs(dy) / 60px);
+    }
+    function update-pointer() {
+        if root.enabled && (root.hovered || root.pressed) {
+            root.last-pointer-x = clamp(root.pointer-x, 0px, root.width);
+            root.last-pointer-y = clamp(root.pointer-y, 0px, root.height);
+        }
+        root.update-pull();
+    }
+    changed pointer-x => { root.update-pointer(); }
+    changed pointer-y => { root.update-pointer(); }
+    changed hovered => { if root.hovered { root.update-pointer(); } }
+    changed enabled => {
+        if !root.enabled {
+            repeat-window.stop(); root.repeat-ready = false;
+            root.pull-x = 0px; root.pull-y = 0px;
+        }
+    }
+    changed animated => { if !root.animated { repeat-window.stop(); root.repeat-ready = false; } }
+    pulse := JellyPulse { enabled: root.enabled && root.animated; duration: 760ms; }
+    recoil := JellyPulse { enabled: root.enabled && root.animated && root.gestures-enabled; duration: 980ms; }
+    repeat-window := Timer { interval: 320ms; running: false; triggered => { repeat-window.stop(); root.repeat-ready = false; } }
+    Rectangle {
+        x: root.tug-x * (root.tug-x >= 0px ? 0.18 : 0.83);
+        y: root.tug-y * (root.tug-y >= 0px ? 0.18 : 0.83);
+        width: root.width + abs(root.tug-x) * 0.65;
+        height: root.height + abs(root.tug-y) * 0.65;
+        border-radius: min(root.radius, self.height / 2);
+        backdrop-blur: root.blur;
+    }
+    JellyContour {
+        surface-width: root.width; surface-height: root.height; radius: root.radius;
+        point-x: root.px; point-y: root.py; pressure: root.outset ? -root.indentation : root.indentation;
+        hover-span: root.outset ? max(44px, root.height * 1.5) : 0px;
+        click-x: root.click-x; click-y: root.click-y; strength: clamp(root.strength * root.pulse-power, 0, 3);
+        tug-x: root.tug-x; tug-y: root.tug-y;
+        wave-active: pulse.running; wave-progress: pulse.progress; wave-variation: root.wave-variation;
+        top-pull: root.top-pull; right-pull: root.right-pull; bottom-pull: root.bottom-pull; left-pull: root.left-pull;
+        fill: root.hover-amount > 0.001 || root.flash > 0.001 ? @radial-gradient(circle root.glow-radius at root.glow-x root.glow-y, root.tint.mix(root.highlight.with-alpha(root.tint.alpha), 1 - clamp(root.hover-amount * 0.12 + root.flash * 0.3, 0, 0.42)), root.tint) : root.tint;
+        stroke: @radial-gradient(circle root.glow-radius at root.glow-x root.glow-y, root.highlight.with-alpha(min(1, root.outline-strength + root.hover-amount * 0.59 + root.flash * 0.3)), root.highlight.with-alpha(root.outline-strength));
+        stroke-width: 1px;
+    }
+}

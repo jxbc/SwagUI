@@ -1,0 +1,65 @@
+import { SwagTheme } from "../core/theme.slint";
+import { SwagTreeNode, SwagTreeRow } from "../core/types.slint";
+import { WidgetLogic } from "../core/logic.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { MynaIcons } from "../icons.slint";
+import { ListView } from "std-widgets.slint";
+
+export component SwagTreeView inherits Rectangle {
+    in property <string> api-name: "SwagTreeView";
+    in property <bool> api-help: true;
+
+    in property <[SwagTreeNode]> nodes;
+    in property <bool> enabled: true;
+    in property <length> row-height: 40px;
+    in-out property <[string]> expanded-ids: [];
+    in-out property <string> current-id;
+    private property <[SwagTreeRow]> rows: WidgetLogic.tree-rows(root.nodes, root.expanded-ids);
+    out property <int> visible-count: root.rows.length;
+    private property <int> current-row: WidgetLogic.tree-index(root.rows, root.current-id);
+    callback selected(string);
+    callback activated(string);
+    callback expanded(string, bool);
+    public function toggle(id: string) { if !root.enabled { return; } root.expanded-ids = WidgetLogic.toggle-id(root.expanded-ids, id); root.expanded(id, WidgetLogic.contains-id(root.expanded-ids, id)); }
+    public function expand(id: string) { if !WidgetLogic.contains-id(root.expanded-ids, id) { root.toggle(id); } }
+    public function collapse(id: string) { if WidgetLogic.contains-id(root.expanded-ids, id) { root.toggle(id); } }
+    function choose(index: int) { if !root.enabled || index < 0 || index >= root.rows.length || root.rows[index].node.disabled { return; } root.current-id = root.rows[index].node.id; root.selected(root.current-id); list.ensure-row-visible(index, ScrollBehavior.instant); }
+    height: 260px; min-width: 180px;
+    background: SwagTheme.surface; border-radius: SwagTheme.radius; border-width: 1px; border-color: SwagTheme.border; clip: true;
+    forward-focus: keys;
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Home || event.text == Key.End { root.choose(WidgetLogic.next-tree(root.rows, event.text == Key.Home || event.text == Key.End ? -1 : root.current-row, event.text == Key.UpArrow || event.text == Key.End ? -1 : 1)); return accept; }
+            if root.current-row < 0 { return reject; }
+            let row = root.rows[root.current-row];
+            if event.text == Key.LeftArrow { if row.expanded { root.collapse(row.node.id); } else { root.choose(WidgetLogic.tree-index(root.rows, row.node.parent-id)); } return accept; }
+            if event.text == Key.RightArrow { if row.has-children && !row.expanded { root.expand(row.node.id); } else { let next = WidgetLogic.next-tree(root.rows, root.current-row, 1); if next > root.current-row && root.rows[next].depth > row.depth { root.choose(next); } } return accept; }
+            if event.text == Key.Return { root.activated(root.current-id); return accept; }
+            return reject;
+        }
+        list := ListView {
+            horizontal-scrollbar-policy: always-off;
+            for row[index] in root.rows: Rectangle {
+                height: root.row-height;
+                background: root.current-id == row.node.id ? SwagTheme.selection : touch.has-hover && !row.node.disabled ? SwagTheme.hover : transparent;
+                accessible-role: list-item; accessible-label: row.node.title; accessible-enabled: root.enabled && !row.node.disabled;
+                accessible-item-selected: root.current-id == row.node.id;
+                accessible-action-default => { root.choose(index); }
+                touch := TouchArea { enabled: root.enabled && !row.node.disabled; clicked => { keys.focus(); root.choose(index); } double-clicked => { if row.has-children { root.toggle(row.node.id); } else { root.activated(row.node.id); } } }
+                HorizontalLayout {
+                    padding-left: 6px + row.depth * 20px; padding-right: 12px; spacing: 6px;
+                    Rectangle {
+                        width: 24px;
+                        if row.has-children: SwagButton { api-help: false; y: (parent.height - self.height) / 2; text: row.expanded ? "Collapse" : "Expand"; icon: row.expanded ? MynaIcons.chevron-down : MynaIcons.chevron-right; compact: true; kind: ghost; foreground: root.current-id == row.node.id ? SwagTheme.selection-foreground : SwagTheme.foreground; size: small; icon-size: 14px; horizontal-padding: 4px; enabled: root.enabled && !row.node.disabled; clicked => { root.toggle(row.node.id); } }
+                    }
+                    Rectangle { width: 18px; Image { y: (parent.height - self.height) / 2; source: row.node.icon.width > 0 ? row.node.icon : row.has-children ? MynaIcons.folder : MynaIcons.file; width: 18px; height: 18px; colorize: root.current-id == row.node.id ? SwagTheme.selection-foreground : SwagTheme.secondary; } }
+                    Text { text: row.node.title; color: row.node.disabled ? SwagTheme.placeholder : root.current-id == row.node.id ? SwagTheme.selection-foreground : SwagTheme.foreground; font-family: SwagTheme.font-family; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                }
+            }
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}

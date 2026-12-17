@@ -1,0 +1,119 @@
+import { SwagTheme } from "../core/theme.slint";
+import { CodeLogic } from "../core/logic.slint";
+import { SwagApiHint } from "tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { MynaIcons } from "../icons.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component SwagCode inherits Rectangle {
+    in property <string> api-name: "SwagCode";
+    in property <bool> api-help: true;
+
+    in property <string> code;
+    in property <string> language: "text";
+    in property <string> title;
+    in property <length> viewport-height: 220px;
+    in property <bool> show-copy: true;
+    private property <bool> recently-copied: false;
+    callback copied;
+
+    public function copy() {
+        code-text.select-all();
+        code-text.copy();
+        code-text.clear-selection();
+        root.recently-copied = true;
+        copy-reset.stop();
+        copy-reset.start();
+        root.copied();
+    }
+
+    changed code => {
+        code-scroll.content-x = 0px;
+        code-scroll.content-y = 0px;
+        root.recently-copied = false;
+        copy-reset.stop();
+    }
+
+    copy-reset := Timer {
+        interval: 2s;
+        running: false;
+        triggered => {
+            self.stop();
+            root.recently-copied = false;
+        }
+    }
+
+    height: header.preferred-height + 1px + root.viewport-height;
+    border-radius: SwagTheme.radius;
+    border-width: 1px;
+    border-color: SwagTheme.border;
+    background: SwagTheme.surface;
+    clip: true;
+
+    code-measure := Text {
+        visible: false;
+        text: root.code;
+        font-family: "Consolas";
+        font-size: 14px;
+        wrap: no-wrap;
+        accessible-role: none;
+        width: self.preferred-width;
+        height: self.preferred-height;
+    }
+
+    VerticalLayout {
+        spacing: 0px;
+
+        header := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 12px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 12px;
+
+            Text {
+                text: root.title != "" ? root.title : root.language;
+                color: SwagTheme.secondary;
+                font-family: SwagTheme.font-family;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            if root.show-copy: SwagButton { api-help: false;
+                text: root.recently-copied ? "Copied" : "Copy code";
+                icon: root.recently-copied ? MynaIcons.check : MynaIcons.copy;
+                compact: true;
+                size: small;
+                kind: ghost;
+                clicked => { root.copy(); }
+            }
+        }
+
+        Rectangle { height: 1px; background: SwagTheme.border; }
+
+        code-scroll := ScrollView {
+            height: root.viewport-height;
+            horizontal-scrollbar-policy: as-needed;
+            vertical-scrollbar-policy: as-needed;
+            content-width: max(self.visible-width, code-measure.preferred-width + 32px);
+            content-height: max(self.visible-height, code-text.preferred-height + 32px);
+
+            code-text := StyledText {
+                x: 16px;
+                y: 16px;
+                width: code-scroll.content-width - 32px;
+                height: self.preferred-height;
+                text: CodeLogic.ready ? CodeLogic.highlight(root.code, root.language) : @markdown("\{root.code}");
+                default-font-family: "Consolas";
+                default-font-size: 14px;
+                default-color: SwagTheme.foreground;
+                selectable: true;
+                selection-background-color: SwagTheme.selection;
+                selection-foreground-color: SwagTheme.selection-foreground;
+            }
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}

@@ -1,0 +1,232 @@
+import { SwagTheme } from "../core/theme.slint";
+import { ButtonKind, SwagMenuItem, SwagMenuGroup } from "../core/types.slint";
+import { WidgetLogic } from "../core/logic.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { ListView } from "std-widgets.slint";
+
+export component SwagSideMenu inherits VerticalLayout {
+    in property <string> api-name: "SwagSideMenu";
+    in property <bool> api-help: true;
+    in property <[SwagMenuGroup]> items;
+    in property <bool> enabled: true;
+    in property <bool> animated: true;
+    in property <bool> jelly: false;
+    in-out property <string> current-id;
+    in-out property <string> expanded-id;
+    callback selected(string);
+    callback toggled(string);
+
+    public function choose(group: int, child: int) {
+        if !root.enabled || group < 0 || group >= root.items.length || root.items[group].disabled { return; }
+        let item = root.items[group];
+        if child < 0 {
+            if item.items.length > 0 {
+                root.expanded-id = root.expanded-id == item.id ? "" : item.id;
+                root.toggled(root.expanded-id);
+            } else {
+                root.current-id = item.id;
+                root.selected(item.id);
+            }
+        } else if child < item.items.length && !item.items[child].disabled && !item.items[child].separator {
+            root.current-id = item.items[child].id;
+            root.selected(root.current-id);
+        }
+    }
+
+    min-width: 160px;
+    preferred-width: 180px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    spacing: 4px;
+    alignment: start;
+
+    for group[index] in root.items: VerticalLayout {
+        spacing: 0px;
+        SwagButton {
+            api-name: root.api-name; api-help: root.api-help;
+            text: group.text; icon: group.icon;
+            size: small; height: 40px; stretch: true;
+            horizontal-padding: 12px;
+            content-alignment: start;
+            kind: ButtonKind.jelly;
+            jelly: root.jelly;
+            jelly-color: root.expanded-id == group.id || root.current-id == group.id ? SwagTheme.raised : SwagTheme.surface;
+            background: root.jelly ? transparent : root.expanded-id == group.id || root.current-id == group.id ? SwagTheme.raised : SwagTheme.surface;
+            border-radius: 13px;
+            border-width: root.jelly ? 0px : 1px;
+            border-color: SwagTheme.border;
+            foreground: !root.enabled || group.disabled ? SwagTheme.disabled-foreground : root.expanded-id == group.id || root.current-id == group.id ? SwagTheme.foreground : SwagTheme.secondary;
+            enabled: root.enabled && !group.disabled;
+            animated: root.animated;
+            clicked => { root.choose(index, -1); }
+        }
+        Rectangle {
+            private property <float> reveal: root.expanded-id == group.id ? 1 : 0;
+            animate reveal { duration: root.animated ? 240ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+            height: children.preferred-height * self.reveal;
+            clip: true;
+            opacity: self.reveal;
+            Rectangle {
+                x: 18px; y: 10px;
+                width: 1px; height: max(0px, children.preferred-height - 20px);
+                background: SwagTheme.border;
+            }
+            children := VerticalLayout {
+                y: -(1 - parent.reveal) * 8px;
+                height: self.preferred-height;
+                padding-top: 6px; padding-bottom: 4px; padding-left: 28px;
+                spacing: 2px;
+                alignment: start;
+                for item[child] in group.items: Rectangle {
+                    height: 34px;
+                    if root.current-id == item.id: Rectangle {
+                        x: -11px; y: 9px; width: 3px; height: 16px;
+                        border-radius: 1.5px;
+                        background: root.enabled && !group.disabled && !item.disabled ? SwagTheme.accent : SwagTheme.border;
+                    }
+                    SwagButton {
+                        width: parent.width; height: parent.height;
+                        api-name: root.api-name; api-help: root.api-help;
+                        text: item.text; icon: item.icon;
+                        size: small; stretch: true;
+                        horizontal-padding: 12px;
+                        content-alignment: start;
+                        kind: ButtonKind.jelly;
+                        jelly: root.jelly;
+                        jelly-color: root.current-id == item.id ? SwagTheme.raised : transparent;
+                        jelly-outline-strength: 0;
+                        background: root.jelly ? transparent : root.current-id == item.id ? SwagTheme.raised : transparent;
+                        border-radius: 9px;
+                        border-width: 0px;
+                        foreground: !root.enabled || group.disabled || item.disabled ? SwagTheme.disabled-foreground : item.destructive ? SwagTheme.danger : root.current-id == item.id ? SwagTheme.foreground : SwagTheme.secondary;
+                        enabled: root.enabled && root.expanded-id == group.id && !group.disabled && !item.disabled && !item.separator;
+                        animated: root.animated;
+                        clicked => { root.choose(index, child); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SwagMenu inherits Rectangle {
+    in property <string> api-name: "SwagMenu";
+    in property <bool> api-help: true;
+
+    in property <[SwagMenuItem]> items;
+    in property <length> menu-width: 240px;
+    in property <length> popup-max-height: 360px;
+    out property <bool> open: popup.is-open;
+    private property <length> popup-x;
+    private property <length> popup-y;
+    private property <int> highlighted: -1;
+    callback triggered(int, string);
+    callback opened;
+    callback closed;
+    x: 0px; y: 0px; width: 0px; height: 0px;
+    public function show-at(x: length, y: length) {
+        if root.items.length == 0 { return; }
+        root.popup-x = x; root.popup-y = y;
+        root.highlighted = WidgetLogic.next-menu(root.items, -1, 1);
+        popup.show();
+    }
+    public function close() { popup.close(); }
+    public function choose(index: int) {
+        if index < 0 || index >= root.items.length || root.items[index].disabled || root.items[index].separator { return; }
+        root.close(); root.triggered(index, root.items[index].id);
+    }
+    changed open => { if root.open { root.opened(); } else { root.closed(); } }
+    popup := PopupWindow {
+        x: root.popup-x; y: root.popup-y;
+        width: root.menu-width;
+        height: min(root.popup-max-height, WidgetLogic.menu-height(root.items) * 1px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: SwagTheme.surface; border-radius: SwagTheme.radius; border-width: 1px; border-color: SwagTheme.border; clip: true;
+            FocusScope {
+                init => { self.focus(); }
+                capture-key-pressed(event) => {
+                    if event.text == Key.Escape || event.text == Key.Tab { root.close(); return event.text == Key.Tab ? EventResult.reject : EventResult.accept; }
+                    if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Home || event.text == Key.End {
+                        root.highlighted = WidgetLogic.next-menu(root.items, event.text == Key.Home || event.text == Key.End ? -1 : root.highlighted, event.text == Key.UpArrow || event.text == Key.End ? -1 : 1);
+                        if root.highlighted >= 0 { menu-list.ensure-row-visible(root.highlighted, ScrollBehavior.instant); }
+                        return accept;
+                    }
+                    if event.text == Key.Return || event.text == Key.Space { root.choose(root.highlighted); return accept; }
+                    return reject;
+                }
+                menu-list := ListView {
+                    x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+                    horizontal-scrollbar-policy: always-off;
+                    for item[index] in root.items: Rectangle {
+                        height: item.separator ? 9px : 40px;
+                        background: !item.separator && !item.disabled && root.highlighted == index ? SwagTheme.hover : transparent;
+                        border-radius: SwagTheme.radius * 0.625;
+                        accessible-role: list-item; accessible-label: item.text; accessible-enabled: !item.disabled && !item.separator;
+                        accessible-action-default => { root.choose(index); }
+                        if item.separator: Rectangle { x: 8px; y: 4px; width: parent.width - 16px; height: 1px; background: SwagTheme.border; }
+                        if !item.separator: HorizontalLayout {
+                            padding-left: 10px; padding-right: 10px; spacing: 10px;
+                            if item.icon.width > 0: Rectangle { width: 18px; Image { y: (parent.height - self.height) / 2; source: item.icon; width: 18px; height: 18px; colorize: item.destructive ? SwagTheme.danger : SwagTheme.secondary; } }
+                            Text { text: item.text; font-family: SwagTheme.font-family; font-size: 14px; color: item.disabled ? SwagTheme.placeholder : item.destructive ? SwagTheme.danger : SwagTheme.foreground; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            if item.shortcut != "": Text { text: item.shortcut; font-family: SwagTheme.font-family; font-size: 12px; color: SwagTheme.secondary; vertical-alignment: center; }
+                        }
+                        TouchArea {
+                            enabled: !item.disabled && !item.separator;
+                            changed has-hover => { if self.has-hover { root.highlighted = index; } }
+                            clicked => { root.choose(index); }
+                        }
+                    }
+                }
+            }
+
+        SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}
+    }
+}
+
+export component SwagContextMenu inherits Rectangle {
+        SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+
+    in property <string> api-name: "SwagContextMenu";
+    in property <bool> api-help: true;
+
+    init => { root.context-id = WidgetLogic.allocate-context(); WidgetLogic.attach-context(); }
+    in property <[SwagMenuItem]> items;
+    in property <bool> enabled: true;
+    in property <length> menu-width: 240px;
+    in property <length> popup-max-height: 360px;
+    private property <int> context-id;
+    private property <int> request-sequence: WidgetLogic.context-sequence;
+    out property <bool> open: menu.open;
+    callback triggered(int, string);
+    callback opened;
+    callback closed;
+    public function show-at(x: length, y: length) { if root.enabled { menu.show-at(x, y); } }
+    public function close() { menu.close(); }
+    changed enabled => { if !root.enabled { root.close(); } }
+    changed request-sequence => {
+        if WidgetLogic.context-target == root.context-id { root.show-at(WidgetLogic.context-x, WidgetLogic.context-y); }
+    }
+    ContextMenuArea {
+        enabled: root.enabled;
+        accessible-role: groupbox;
+        accessible-label: "Context menu";
+        accessible-id: "swag-context-\{root.context-id}";
+        FocusScope {
+            capture-key-pressed(event) => {
+                if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) { root.show-at(root.width / 2, root.height / 2); return accept; }
+                return reject;
+            }
+            @children
+        }
+        Menu { }
+    }
+    menu := SwagMenu { api-name: root.api-name; api-help: root.api-help;
+        items: root.items; menu-width: root.menu-width; popup-max-height: root.popup-max-height;
+        triggered(index, id) => { root.triggered(index, id); }
+        opened => { root.opened(); }
+        closed => { root.closed(); }
+    }
+}

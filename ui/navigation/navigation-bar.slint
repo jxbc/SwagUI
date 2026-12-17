@@ -1,0 +1,99 @@
+import { SwagTheme } from "../core/theme.slint";
+import { SwagNavigationItem } from "../core/types.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+
+export component SwagNavigationBar inherits Rectangle {
+    in property <string> api-name: "SwagNavigationBar";
+    in property <bool> api-help: true;
+    in property <[SwagNavigationItem]> items;
+    in-out property <int> current-index: 0;
+    in property <bool> show-labels: true;
+    in property <bool> enabled: true;
+    in property <bool> animated: true;
+    in property <length> item-width: root.show-labels ? 80px : 48px;
+    in property <length> gap: root.show-labels ? 0px : 6px;
+    private property <length> effective-gap: max(0px, root.gap);
+    private property <float> indicator-index: max(0, min(root.current-index, root.items.length - 1));
+    callback selected(int, string);
+
+    animate indicator-index { duration: root.animated ? SwagTheme.motion * 1.5 : 0ms; easing: ease-in-out; }
+
+    public function choose(index: int) {
+        if !root.enabled || index < 0 || index >= root.items.length || root.items[index].disabled { return; }
+        root.current-index = index;
+        root.selected(index, root.items[index].id);
+    }
+
+    width: root.items.length * root.item-width + max(0, root.items.length - 1) * root.effective-gap + 12px;
+    horizontal-stretch: 0;
+    height: root.show-labels ? 72px : 56px;
+    visible: root.items.length > 0;
+    border-radius: self.height / 2;
+    background: SwagTheme.surface.with-alpha(0.94);
+    border-width: 1px;
+    border-color: SwagTheme.foreground.with-alpha(0.12);
+    drop-shadow-color: SwagTheme.black.with-alpha(0.18823529);
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 6px;
+
+    Rectangle {
+        visible: root.current-index >= 0 && root.current-index < root.items.length;
+        x: 6px + root.indicator-index * (self.width + root.effective-gap);
+        y: 6px;
+        width: max(0px, root.width - 12px - max(0, root.items.length - 1) * root.effective-gap) / max(1, root.items.length);
+        height: root.height - 12px;
+        border-radius: self.height / 2;
+        background: SwagTheme.light ? SwagTheme.raised : SwagTheme.tabs-indicator;
+    }
+
+    HorizontalLayout {
+        padding: 6px;
+        spacing: root.effective-gap;
+        for item[index] in root.items: SwagButton {
+            api-help: false;
+            text: item.text;
+            compact: true;
+            stretch: true;
+            kind: ghost;
+            min-width: root.item-width;
+            height: root.height - 12px;
+            border-radius: self.height / 2;
+            enabled: root.enabled && !item.disabled;
+            background: transparent;
+            foreground: root.current-index == index ? SwagTheme.foreground : SwagTheme.secondary;
+            accessible-item-index: index;
+            accessible-item-selectable: true;
+            accessible-item-selected: root.current-index == index;
+            clicked => { root.choose(index); }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Rectangle {
+                    height: 22px;
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        source: item.icon;
+                        width: 22px;
+                        height: 22px;
+                        colorize: !root.enabled || item.disabled ? SwagTheme.placeholder : root.current-index == index ? SwagTheme.foreground : SwagTheme.secondary;
+                        accessible-role: none;
+                    }
+                }
+                if root.show-labels && item.text != "": Text {
+                    text: item.text;
+                    color: !root.enabled || item.disabled ? SwagTheme.placeholder : root.current-index == index ? SwagTheme.foreground : SwagTheme.secondary;
+                    font-family: SwagTheme.font-family;
+                    font-size: 11px;
+                    font-weight: root.current-index == index ? 600 : 400;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+            }
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}

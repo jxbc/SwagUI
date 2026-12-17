@@ -1,0 +1,101 @@
+export enum SwagFieldKind { text, password, textarea, masked, code, checkbox, radio, radio-group, toggle, select, multi-select, number, slider, date, time, files, custom }
+
+export struct SwagFormValue {
+    name: string, kind: SwagFieldKind, value: string, checked: bool, number: float,
+    values: [string], enabled: bool,
+}
+
+export struct SwagFormData { name: string, fields: [SwagFormValue] }
+
+export enum PerformanceMode { balanced, super-performance }
+
+export struct SwagPointer {
+    x: length, y: length, window-x: length, window-y: length,
+    start-x: length, start-y: length, delta-x: length, delta-y: length,
+    progress-x: float, progress-y: float, pressed: bool,
+    button: PointerEventButton, modifiers: KeyboardModifiers,
+}
+
+export struct SwagSelection {
+    text: string, value: string, start: int, end: int, anchor: int, cursor: int,
+    start-character: int, end-character: int, reversed: bool,
+    x: length, y: length, window-x: length, window-y: length,
+    width: length, height: length, source: string,
+    cursor-x: length, cursor-y: length, anchor-x: length, anchor-y: length,
+    window-cursor-x: length, window-cursor-y: length, cursor-height: length,
+}
+
+export struct SwagEventOptions {
+    pointer: bool, clicks: bool, moving: bool, tracking: bool, keys: bool,
+    change: bool, selection: bool, screen: bool, lazy: bool, focus: bool, global-keys: bool,
+    lazy-margin: length, lazy-percent: float, lazy-once: bool, lazy-adaptive: bool,
+    click-interval: duration, click-distance: length,
+}
+
+export enum SwagEventKind { pointer, hover, focus, screen, lazy, click, double, triple, move, start, tracking, end, cancel, change, key, selection, debounce, motion-start, motion-finish }
+
+export struct SwagMotion {
+    opacity: float, x: length, y: length, scale-x: float, scale-y: float, rotation: angle,
+}
+
+export enum ButtonKind { solid, soft, muted, glass, success, danger, blue, ghost, jelly }
+
+export enum ButtonSize { regular, small }
+
+export enum AlertKind { neutral, info, success, warning, danger }
+
+export enum CodeInputMode { number, text, key }
+
+export enum TextKind { body, h1, h2, h3, h4, h5, h6, caption }
+
+export struct CodeEdit {
+    cells: [string],
+    value: string,
+    next-index: int,
+    complete: bool,
+}
+
+export struct MaskEdit {
+    value: string,
+    text: string,
+    cursor: int,
+    complete: bool,
+}
+
+export struct SwagMenuItem { id: string, text: string, icon: image, shortcut: string, disabled: bool, separator: bool, destructive: bool }
+
+export struct SwagNavigationItem { id: string, text: string, icon: image, disabled: bool }
+
+export struct SwagMenuGroup { id: string, text: string, icon: image, disabled: bool, items: [SwagMenuItem] }
+
+export struct SwagListItem { id: string, title: string, description: string, icon: image, meta: string, disabled: bool }
+
+export struct SwagTableRow { id: string, cells: [string] }
+
+export struct SwagTreeNode { id: string, parent-id: string, title: string, icon: image, disabled: bool }
+
+export struct SwagTreeRow { node: SwagTreeNode, source-index: int, depth: int, has-children: bool, expanded: bool }
+
+export struct SwagDate { year: int, month: int, day: int }
+
+export struct SwagCalendarDay { date: SwagDate, in-month: bool }
+
+export struct SwagTime { hour: int, minute: int }
+
+export enum ChartKind { line, area, step, steam, bars, horizontal-bars, scatter, donut }
+
+export struct SwagChartSeries { name: string, values: [float], tint: color }
+
+export struct SwagChartSample { x: float, y: float, width: float, height: float, value: float, valid: bool, index: int, label: string, start: float, end: float }
+
+export struct SwagChartShape { line: string, area: string, tint: color, name: string, points: [SwagChartSample] }
+
+export struct SwagChartTick { position: float, text: string }
+
+export struct SwagChartGeometry { shapes: [SwagChartShape], samples: [SwagChartSample], ticks: [SwagChartTick], labels: [SwagChartTick], count: int }
+
+export struct SwagChartOptions { kind: ChartKind, width: float, height: float, minimum: float, maximum: float, auto-range: bool, include-zero: bool, smooth: bool, downsample: bool, performance-mode: PerformanceMode, tint: color, cache-id: int }
+
+export struct SwagComponentInfo { name: string, usage: string, parameters: string, events: string, methods: string }
+
+export enum SwagDrawerEdge { left, right, bottom }

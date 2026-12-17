@@ -1,0 +1,39 @@
+import { SwagTheme } from "../core/theme.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component SwagPopover inherits Rectangle {
+    in property <string> api-name: "SwagPopover";
+    in property <bool> api-help: true;
+
+    in property <length> panel-width: 280px;
+    in property <length> popup-max-height: 420px;
+    out property <bool> open: popup.is-open;
+    private property <length> popup-x;
+    private property <length> popup-y;
+    callback opened;
+    callback closed;
+    x: 0px; y: 0px; width: 0px; height: 0px;
+    public function show-at(x: length, y: length) { root.popup-x = x; root.popup-y = y; popup.show(); }
+    public function close() { popup.close(); }
+    changed open => { if root.open { root.opened(); } else { root.closed(); } }
+    popup := PopupWindow {
+        x: root.popup-x; y: root.popup-y; width: root.panel-width; height: min(root.popup-max-height, content.preferred-height);
+        close-policy: close-on-click-outside;
+        Rectangle {
+        SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+
+            background: SwagTheme.surface; border-radius: SwagTheme.radius; border-width: 1px; border-color: SwagTheme.border; clip: true;
+            FocusScope {
+                init => { self.focus(); }
+                capture-key-pressed(event) => { if event.text == Key.Escape { root.close(); return accept; } return reject; }
+                ScrollView {
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: content.preferred-height;
+                    content := VerticalLayout { padding: 16px; spacing: 12px; alignment: start; @children }
+                }
+            }
+        }
+    }
+}

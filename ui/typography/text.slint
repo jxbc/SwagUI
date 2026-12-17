@@ -1,0 +1,15 @@
+import { SwagTheme } from "../core/theme.slint";
+import { TextKind } from "../core/types.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+
+export component SwagText inherits Text {
+    in property <string> api-name: "SwagText";
+    in property <bool> api-help: true;
+    in property <TextKind> kind: body;
+    font-family: SwagTheme.font-family;
+    font-size: SwagTheme.font-size * (root.kind == TextKind.h1 ? 40 : root.kind == TextKind.h2 ? 32 : root.kind == TextKind.h3 ? 28 : root.kind == TextKind.h4 ? 24 : root.kind == TextKind.h5 ? 20 : root.kind == TextKind.h6 ? 16 : root.kind == TextKind.caption ? 12 : 15) / 15;
+    font-weight: root.kind == TextKind.h1 || root.kind == TextKind.h2 ? 700 : root.kind == TextKind.body || root.kind == TextKind.caption ? 400 : 600;
+    color: root.kind == TextKind.caption ? SwagTheme.secondary : SwagTheme.foreground;
+    wrap: word-wrap;
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}

@@ -1,0 +1,174 @@
+import { SwagTheme } from "../core/theme.slint";
+import { ButtonKind, ButtonSize } from "../core/types.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { MynaIcons } from "../icons.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component SwagModal inherits Rectangle {
+    in property <string> api-name: "SwagModal";
+    in property <bool> api-help: true;
+
+    in-out property <bool> open: false;
+    in property <bool> animated: true;
+    in property <bool> bottom: true;
+    in property <bool> flush: true;
+    in property <length> panel-width: root.flush ? root.width : 460px;
+    out property <length> actual-panel-width: panel.width;
+    in property <length> edge-gap: root.flush ? 0px : 12px;
+    in property <color> outline-color: root.bottom ? SwagTheme.border.with-alpha(SwagTheme.border.alpha * 0.45) : SwagTheme.border;
+    private property <float> reveal: root.open ? 1 : 0;
+    animate reveal { duration: root.animated ? 280ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    in property <ButtonSize> size: regular;
+    in property <string> title;
+    in property <string> message;
+    in property <string> confirm-text: "Continue";
+    in property <string> cancel-text: "Cancel";
+    in property <image> confirm-icon;
+    in property <image> cancel-icon;
+    in property <ButtonKind> confirm-kind: solid;
+    in property <bool> dismiss-on-backdrop: true;
+    callback confirmed;
+    callback closed;
+
+    public function close() { root.open = false; }
+
+    changed open => {
+        if root.open {
+            if root.cancel-text != "" { cancel-button.focus(); }
+            else { confirm-button.focus(); }
+        } else {
+            root.closed();
+        }
+    }
+
+    width: 100%;
+    height: 100%;
+    visible: root.open || root.reveal > 0;
+    z: 1;
+    clip: true;
+    background: SwagTheme.black.with-alpha(0.65098039 * root.reveal);
+    forward-focus: modal-focus;
+
+    TouchArea {
+        clicked => { if root.dismiss-on-backdrop { root.close(); } }
+        scroll-event => { return accept; }
+    }
+
+    modal-focus := FocusScope {
+        enabled: root.open;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            if event.text == Key.Tab {
+                if event.modifiers.shift {
+                    if close-button.has-focus { confirm-button.focus-from-keyboard(); }
+                    else if cancel-button.has-focus || root.cancel-text == "" { close-button.focus-from-keyboard(); }
+                    else { cancel-button.focus-from-keyboard(); }
+                } else {
+                    if confirm-button.has-focus { close-button.focus-from-keyboard(); }
+                    else if cancel-button.has-focus || root.cancel-text == "" { confirm-button.focus-from-keyboard(); }
+                    else { cancel-button.focus-from-keyboard(); }
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: root.bottom ? root.height - (self.height + root.edge-gap) * root.reveal : (parent.height - self.height) / 2;
+            width: clamp(root.panel-width, 0px, max(0px, root.width - (root.flush ? 0px : root.bottom ? 2 * max(12px, root.edge-gap) : 48px)));
+            height: min(modal-content.preferred-height, max(0px, root.height - 2 * max(12px, root.edge-gap)));
+            opacity: root.bottom ? 1 : root.reveal;
+            border-radius: root.flush ? 0px : SwagTheme.radius * 1.5;
+            border-width: root.flush ? 0px : 1px;
+            border-color: root.outline-color;
+            background: SwagTheme.surface;
+            clip: true;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            accessible-description: root.message;
+
+            TouchArea {
+                scroll-event => { return accept; }
+            }
+
+            ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: modal-content.preferred-height;
+                modal-content := VerticalLayout {
+                    padding: root.size == ButtonSize.small ? 20px : 28px;
+                    spacing: root.size == ButtonSize.small ? 18px : 24px;
+
+                    HorizontalLayout {
+                        spacing: 16px;
+
+                        Text {
+                            text: root.title;
+                            color: SwagTheme.foreground;
+                            font-family: SwagTheme.font-family;
+                            font-size: 24px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                        }
+
+                        close-button := SwagButton { api-help: false;
+                            text: "Close";
+                            icon: MynaIcons.x;
+                            compact: true;
+                            size: root.size;
+                            kind: ghost;
+                            enabled: root.open;
+                            clicked => { root.close(); }
+                        }
+                    }
+
+                    if root.message != "": Text {
+                        text: root.message;
+                        color: SwagTheme.secondary;
+                        font-family: SwagTheme.font-family;
+                        font-size: SwagTheme.font-size;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: end;
+
+                        cancel-button := SwagButton { api-help: false;
+                            text: root.cancel-text;
+                            icon: root.cancel-icon;
+                            size: root.size;
+                            kind: muted;
+                            visible: root.cancel-text != "";
+                            enabled: root.open && root.cancel-text != "";
+                            clicked => { root.close(); }
+                        }
+
+                        confirm-button := SwagButton { api-help: false;
+                            text: root.confirm-text;
+                            icon: root.confirm-icon;
+                            size: root.size;
+                            kind: root.confirm-kind;
+                            enabled: root.open;
+                            clicked => {
+                                root.close();
+                                root.confirmed();
+                            }
+                        }
+                    }
+                }
+            }
+            SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+
+        }
+    }
+}

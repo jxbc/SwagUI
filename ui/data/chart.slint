@@ -1,0 +1,163 @@
+import { PerformanceMode, ChartKind, SwagChartSeries, SwagChartGeometry } from "../core/types.slint";
+import { SwagConfig, SwagTheme } from "../core/theme.slint";
+import { SwagEvents } from "../core/events.slint";
+import { WidgetLogic } from "../core/logic.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+
+export component SwagChart inherits Rectangle {
+    private property <int> chart-id;
+    in property <[float]> data;
+    in property <[SwagChartSeries]> series;
+    in property <[string]> labels;
+    in property <ChartKind> kind: ChartKind.area;
+    in property <color> tint: SwagTheme.accent;
+    in property <bool> smooth: true;
+    in property <bool> downsample: true;
+    in property <PerformanceMode> performance-mode: SwagConfig.performance-mode;
+    in property <bool> auto-range: true;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <bool> include-zero: root.kind != ChartKind.line && root.kind != ChartKind.scatter;
+    in property <bool> show-grid: true;
+    in property <bool> show-axes: true;
+    in property <bool> show-points: false;
+    in property <bool> show-tooltip: true;
+    in property <bool> show-legend: true;
+    in property <bool> interactive: true;
+    in property <length> line-width: 2px;
+    in property <float> fill-opacity: 0.35;
+    in property <string> unit;
+    in property <string> api-name: "SwagChart";
+    in property <bool> api-help: true;
+    private property <bool> render-active: root.performance-mode != PerformanceMode.super-performance || visibility.on-lazy-screen;
+    private property <int> candidate-index: !touch.has-hover || !root.interactive || root.geometry.count <= 0 ? -1 : clamp(root.kind == ChartKind.horizontal-bars ? floor(touch.mouse-y / max(1px, plot.height) * root.geometry.count) : root.kind == ChartKind.bars || root.kind == ChartKind.steam ? floor(touch.mouse-x / max(1px, plot.width) * root.geometry.count) : round(touch.mouse-x / max(1px, plot.width) * (root.geometry.count - 1)), 0, root.geometry.count - 1);
+    out property <int> hovered-index: root.kind == ChartKind.donut ? (touch.has-hover && root.interactive ? root.donut-index : -1) : root.candidate-index >= 0 && root.candidate-index < root.geometry.samples.length && root.geometry.samples[root.candidate-index].valid ? root.candidate-index : -1;
+    callback selected(int, float);
+    callback hovered(int, float);
+    private property <bool> legend: root.show-legend && root.series.length > 1 && root.kind != ChartKind.donut && root.series[0].name != "";
+    private property <bool> axes: root.show-axes && root.kind != ChartKind.donut;
+    private property <SwagChartGeometry> geometry;
+    init => { root.chart-id = WidgetLogic.allocate-chart(); root.geometry = root.prepared-geometry; }
+    changed prepared-geometry => { root.geometry = root.prepared-geometry; }
+    private property <SwagChartGeometry> prepared-geometry: root.render-active ? WidgetLogic.chart(root.series, root.data, root.labels, { kind: root.kind, width: plot.width / 1px, height: plot.height / 1px, minimum: root.minimum, maximum: root.maximum, auto-range: root.auto-range, include-zero: root.include-zero, smooth: root.smooth, downsample: root.downsample, performance-mode: root.performance-mode, tint: root.tint, cache-id: root.performance-mode == PerformanceMode.super-performance ? root.chart-id : 0 }) : { shapes: [], samples: [], ticks: [], labels: [], count: 0 };
+    private property <float> hover-value: root.hovered-index >= 0 && root.hovered-index < root.geometry.samples.length ? root.geometry.samples[root.hovered-index].value : 0;
+    private property <string> hover-label: root.hovered-index >= 0 && root.hovered-index < root.geometry.samples.length ? root.geometry.samples[root.hovered-index].label : "";
+    private property <float> angle: atan2((touch.mouse-y - plot.height / 2) / 1px, (touch.mouse-x - plot.width / 2) / 1px) / 1deg;
+    private property <float> turn: mod(root.angle + 450, 360) / 360;
+    private property <float> distance: sqrt(pow((touch.mouse-x - plot.width / 2) / 1px, 2) + pow((touch.mouse-y - plot.height / 2) / 1px, 2));
+    private property <int> donut-index: root.find-slice();
+    function find-slice() -> int {
+        let radius = min(plot.width, plot.height) / 2px - 3;
+        if root.distance < radius * 0.62 || root.distance > radius || root.geometry.samples.length == 0 { return -1; }
+        return WidgetLogic.chart-index(root.geometry.samples, root.turn);
+    }
+    changed hovered-index => { root.hovered(root.hovered-index, root.hover-value); }
+    min-width: 120px;
+    preferred-height: 220px;
+    horizontal-stretch: 1;
+    background: root.kind == ChartKind.steam ? (SwagTheme.light ? #edf4f8 : #101923) : transparent;
+    accessible-role: groupbox;
+    accessible-label: root.api-name;
+    visibility := SwagEvents {
+        lazy-screen-enabled: root.performance-mode == PerformanceMode.super-performance;
+        lazy-margin: 200px;
+        lazy-once: false;
+    }
+    for tick in root.geometry.ticks: Text {
+        visible: root.axes;
+        x: 0px; y: plot.y + tick.position * 1px - 7px;
+        width: 42px; height: 14px;
+        text: tick.text; color: SwagTheme.secondary; font-size: 11px;
+        horizontal-alignment: right;
+    }
+    for tick in root.geometry.labels: Text {
+        visible: root.axes;
+        x: clamp(plot.x + tick.position * 1px - self.width / 2, 0px, max(0px, root.width - self.width));
+        y: root.height - 19px;
+        width: min(70px, plot.width / 4); height: 16px;
+        text: tick.text; color: SwagTheme.secondary; font-size: 11px;
+        horizontal-alignment: center;
+    }
+    if root.legend: HorizontalLayout {
+        x: root.axes ? 50px : 5px; y: 0px; height: 22px;
+        spacing: 16px; alignment: start;
+        for shape in root.geometry.shapes: HorizontalLayout {
+            spacing: 6px; alignment: start;
+            Rectangle { y: 8px; width: 7px; height: 7px; border-radius: 2px; background: shape.tint; }
+            Text { text: shape.name; color: SwagTheme.secondary; font-size: 11px; vertical-alignment: center; }
+        }
+    }
+    plot := Rectangle {
+        cache-rendering-hint: root.performance-mode == PerformanceMode.super-performance;
+        x: root.axes ? 50px : 5px; y: root.legend ? 30px : 8px;
+        width: max(0px, root.width - self.x - (root.axes ? 20px : 5px));
+        height: max(0px, root.height - self.y - (root.axes ? 28px : 8px));
+        clip: false;
+        for tick in root.geometry.ticks: Rectangle {
+            visible: root.show-grid && root.kind != ChartKind.donut && root.kind != ChartKind.horizontal-bars;
+            y: tick.position * 1px; height: 1px; width: parent.width;
+            background: SwagTheme.foreground.with-alpha(0.07);
+        }
+        for tick in root.geometry.labels: Rectangle {
+            visible: root.show-grid && root.kind == ChartKind.horizontal-bars;
+            x: tick.position * 1px; width: 1px; height: parent.height;
+            background: SwagTheme.foreground.with-alpha(0.07);
+        }
+        for shape[series-index] in root.geometry.shapes: Rectangle {
+            width: parent.width; height: parent.height;
+            if shape.area != "": Path {
+                width: parent.width; height: parent.height;
+                fit: preserve; commands: shape.area; fill-rule: evenodd;
+                fill: root.kind == ChartKind.donut ? shape.tint : @linear-gradient(180deg, shape.tint.with-alpha(root.fill-opacity), shape.tint.with-alpha(0.015));
+            }
+            if root.kind == ChartKind.bars || root.kind == ChartKind.horizontal-bars || (root.kind == ChartKind.steam && series-index == 0): Rectangle {
+                width: parent.width; height: parent.height;
+                for point in shape.points: Rectangle {
+                    x: point.x * 1px; y: point.y * 1px;
+                    width: point.width * 1px; height: point.height * 1px;
+                    border-radius: root.kind == ChartKind.steam ? 0px : 3px;
+                    background: root.kind == ChartKind.steam ? shape.tint.with-alpha(0.75) : @linear-gradient(180deg, shape.tint, shape.tint.with-alpha(0.45));
+                    opacity: root.hovered-index < 0 || root.hovered-index == point.index ? 1 : 0.65;
+                }
+            }
+            if shape.line != "" && root.kind != ChartKind.bars && root.kind != ChartKind.horizontal-bars && root.kind != ChartKind.donut && root.kind != ChartKind.scatter && !(root.kind == ChartKind.steam && series-index == 0): Path {
+                width: parent.width; height: parent.height;
+                fit: preserve; commands: shape.line; fill: transparent;
+                stroke: shape.tint; stroke-width: root.line-width;
+                stroke-line-cap: round; stroke-line-join: round;
+            }
+            if (root.show-points || root.kind == ChartKind.scatter) && root.kind != ChartKind.donut && root.kind != ChartKind.bars && root.kind != ChartKind.horizontal-bars && root.kind != ChartKind.steam: Rectangle {
+                width: parent.width; height: parent.height;
+                for point in shape.points: Rectangle {
+                    visible: point.valid;
+                    x: point.x * 1px - 3px; y: point.y * 1px - 3px;
+                    width: 6px; height: 6px; border-radius: 3px;
+                    background: shape.tint;
+                }
+            }
+            if root.hovered-index >= 0 && root.hovered-index < shape.points.length && shape.points[root.hovered-index].valid && root.kind != ChartKind.bars && root.kind != ChartKind.horizontal-bars && root.kind != ChartKind.donut && !(root.kind == ChartKind.steam && series-index == 0): Rectangle {
+                x: shape.points[root.hovered-index].x * 1px - 4px;
+                y: shape.points[root.hovered-index].y * 1px - 4px;
+                width: 8px; height: 8px; border-radius: 4px;
+                background: shape.tint; border-width: 2px; border-color: SwagTheme.background;
+            }
+        }
+        touch := TouchArea {
+            enabled: root.interactive;
+            clicked => { if root.hovered-index >= 0 { root.selected(root.hovered-index, root.hover-value); } }
+        }
+    }
+    if root.show-tooltip && root.hovered-index >= 0: Rectangle {
+        x: clamp(plot.x + touch.mouse-x + 12px, 0px, max(0px, root.width - self.width));
+        y: max(0px, plot.y + touch.mouse-y - self.height - 10px);
+        width: tip.preferred-width + 18px; height: 28px;
+        border-radius: 6px; background: SwagTheme.surface;
+        border-width: 1px; border-color: SwagTheme.border;
+        tip := Text {
+            x: 9px; height: parent.height;
+            text: (root.hover-label == "" ? "" : root.hover-label + ": ") + WidgetLogic.number-label(root.hover-value, 2) + root.unit;
+            color: SwagTheme.foreground; font-size: 12px; vertical-alignment: center;
+        }
+    }
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}

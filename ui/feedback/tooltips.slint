@@ -1,0 +1,81 @@
+import { SwagTheme } from "../core/theme.slint";
+import { WidgetLogic, SwagApiHelp } from "../core/logic.slint";
+import { SwagComponentInfo } from "../core/types.slint";
+
+component TooltipApiSection inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    spacing: 4px;
+    Text { text: root.title; color: SwagTheme.secondary; font-family: SwagTheme.font-family; font-size: 11px; font-weight: 600; }
+    Text { text: root.text; color: SwagTheme.foreground; font-family: "Consolas"; font-size: 12px; wrap: word-wrap; min-width: 0px; }
+}
+
+export component SwagTooltip inherits Rectangle {
+    init => { WidgetLogic.prepare-tooltip(); }
+    accessible-role: groupbox;
+    accessible-id: root.freeze-show-on-move ? "swag-tooltip-content-freeze" : "swag-tooltip-content";
+    in property <bool> freeze-show-on-move: SwagTheme.freeze-show-on-move;
+    in property <string> title;
+    in property <string> text;
+    in property <string> usage;
+    in property <string> parameters;
+    in property <string> events;
+    in property <string> methods;
+    private property <bool> detailed: root.title != "" || root.parameters != "" || root.events != "" || root.methods != "";
+    width: root.detailed ? 390px : min(280px, measure.preferred-width + 24px);
+    height: content.preferred-height;
+    background: SwagTheme.raised;
+    border-radius: SwagTheme.radius * 0.75;
+    border-width: 1px; border-color: SwagTheme.border;
+    measure := Text { visible: false; text: root.text; font-family: SwagTheme.font-family; font-size: 12px; }
+    content := VerticalLayout {
+        padding: root.detailed ? 14px : 8px;
+        padding-left: root.detailed ? 14px : 12px;
+        padding-right: root.detailed ? 14px : 12px;
+        spacing: root.detailed ? 10px : 0px;
+        alignment: start;
+        if root.title != "": Text { text: root.title; color: SwagTheme.foreground; font-family: SwagTheme.font-family; font-size: 15px; font-weight: 600; wrap: word-wrap; min-width: 0px; }
+        if root.text != "": Text { text: root.text; color: root.detailed ? SwagTheme.secondary : SwagTheme.foreground; font-family: SwagTheme.font-family; font-size: 12px; wrap: word-wrap; min-width: 0px; }
+        if root.usage != "": Text { text: root.usage; color: SwagTheme.secondary; font-family: "Consolas"; font-size: 11px; wrap: word-wrap; min-width: 0px; }
+        if root.parameters != "": TooltipApiSection { title: "Parameters"; text: root.parameters; }
+        if root.events != "": TooltipApiSection { title: "Events"; text: root.events; }
+        if root.methods != "": TooltipApiSection { title: "Methods"; text: root.methods; }
+    }
+}
+
+export component SwagApiHint inherits Rectangle {
+    in property <string> name;
+    in property <string> text;
+    in property <bool> api-enabled: true;
+    in property <bool> host-enabled: true;
+    in property <bool> freeze-show-on-move: SwagTheme.freeze-show-on-move;
+    in property <duration> delay: SwagTheme.tooltip-delay;
+    accessible-role: groupbox;
+    accessible-id: "swag-tooltip-anchor:" + max(0ms, root.delay) / 1ms + ":" + (root.freeze-show-on-move ? "freeze" : "moving");
+    init => { if root.visible { WidgetLogic.prepare-tooltip-anchors(); } }
+    changed visible => { if root.visible { WidgetLogic.prepare-tooltip-anchors(); } }
+    changed delay => { if root.visible { WidgetLogic.prepare-tooltip-anchors(); } }
+    changed freeze-show-on-move => { if root.visible { WidgetLogic.prepare-tooltip-anchors(); } }
+    private property <bool> detailed: root.api-enabled && SwagApiHelp.enabled && root.name != "";
+    private property <SwagComponentInfo> info: SwagApiHelp.describe(root.name);
+    x: 0px; y: 0px; width: 100%; height: 100%;
+    visible: root.detailed || (root.host-enabled && root.text != "");
+    if root.visible: Tooltip {
+        HorizontalLayout {
+            SwagTooltip {
+                freeze-show-on-move: root.freeze-show-on-move;
+                title: root.detailed ? (root.info.name == "" ? root.name : root.info.name) : "";
+                text: root.text;
+                usage: root.detailed ? root.info.usage : "";
+                parameters: root.detailed ? root.info.parameters : "";
+                events: root.detailed ? root.info.events : "";
+                methods: root.detailed ? root.info.methods : "";
+            }
+        }
+    }
+    @children
+}
+
+export component SwagTooltipArea inherits SwagApiHint {
+    api-enabled: false;
+}

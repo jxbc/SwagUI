@@ -1,0 +1,105 @@
+import { SwagTheme } from "../core/theme.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component SwagSearchPopup inherits Rectangle {
+    in property <bool> animated: true;
+    in property <string> api-name: "SwagSearchPopup";
+    in property <bool> api-help: true;
+
+    in property <bool> open;
+    in property <[string]> suggestions;
+    in property <int> current-index: -1;
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> anchor-width;
+    callback selected(int);
+    private property <float> reveal: root.open ? 1 : 0;
+    private property <length> space-below: max(0px, root.height - root.anchor-y - 8px);
+    private property <length> space-above: max(0px, root.anchor-y - SwagTheme.control-height - 24px);
+    private property <length> desired-height: min(5, root.suggestions.length) * 36px + 12px;
+    private property <bool> place-below: root.space-below >= root.desired-height || root.space-below >= root.space-above;
+
+    animate reveal { duration: root.animated ? SwagTheme.motion : 0ms; easing: ease-out; }
+
+    width: 100%;
+    height: 100%;
+    visible: root.open || root.reveal > 0;
+    opacity: root.reveal;
+    z: 1;
+
+    changed suggestions => { suggestion-scroll.content-y = 0px; }
+    changed open => { if root.open { suggestion-scroll.content-y = 0px; } }
+    changed current-index => {
+        if root.current-index < 0 {
+            suggestion-scroll.content-y = 0px;
+        } else {
+            let row-top = root.current-index * 36px;
+            if row-top < -suggestion-scroll.content-y {
+                suggestion-scroll.content-y = -row-top;
+            } else if row-top + 36px > -suggestion-scroll.content-y + suggestion-scroll.visible-height {
+                suggestion-scroll.content-y = suggestion-scroll.visible-height - row-top - 36px;
+            }
+        }
+    }
+
+    Rectangle {
+        x: max(8px, min(root.anchor-x, root.width - self.width - 8px));
+        y: (root.place-below ? root.anchor-y : root.anchor-y - SwagTheme.control-height - 16px - self.height) + (1 - root.reveal) * 6px;
+        width: min(root.anchor-width, root.width - 16px);
+        height: min(root.desired-height, max(root.space-below, root.space-above));
+        clip: true;
+        border-radius: 14px;
+        background: SwagTheme.surface;
+        border-width: 1px;
+        border-color: SwagTheme.border;
+
+        suggestion-scroll := ScrollView {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: max(0px, parent.height - 12px);
+            enabled: root.open;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: as-needed;
+            content-width: self.visible-width;
+            content-height: root.suggestions.length * 36px;
+            accessible-role: AccessibleRole.list;
+
+            for suggestion[index] in root.suggestions: Rectangle {
+                y: index * 36px;
+                width: suggestion-scroll.visible-width;
+                height: 36px;
+                border-radius: 8px;
+                background: !root.open ? transparent : root.current-index == index ? SwagTheme.selection : suggestion-touch.pressed ? SwagTheme.muted : suggestion-touch.has-hover ? SwagTheme.hover : transparent;
+                animate background { duration: root.animated ? SwagTheme.motion : 0ms; }
+                accessible-role: list-item;
+                accessible-label: suggestion;
+                accessible-item-selectable: true;
+                accessible-item-selected: root.current-index == index;
+                accessible-action-default => { if root.open { root.selected(index); } }
+
+                Text {
+                    x: 11px;
+                    width: parent.width - 22px;
+                    height: 100%;
+                    text: suggestion;
+                    color: root.current-index == index ? SwagTheme.selection-foreground : SwagTheme.foreground;
+                    font-family: SwagTheme.font-family;
+                    font-size: SwagTheme.font-size;
+                    horizontal-alignment: left;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+
+                suggestion-touch := TouchArea {
+                    enabled: root.open;
+                    clicked => { root.selected(index); }
+                }
+            }
+        }
+
+        SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}
+}

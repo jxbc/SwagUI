@@ -1,0 +1,105 @@
+import { SwagFormValue, SwagFormData, SwagPointer, SwagSelection, SwagEventOptions, SwagEventKind, CodeInputMode, CodeEdit, MaskEdit, SwagMenuItem, SwagListItem, SwagTableRow, SwagTreeNode, SwagTreeRow, SwagDate, SwagCalendarDay, SwagTime, SwagChartSeries, SwagChartSample, SwagChartGeometry, SwagChartOptions, SwagComponentInfo } from "types.slint";
+
+export global SwagState {
+    pure callback contains(string) -> bool;
+    pure callback get(string) -> SwagFormValue;
+    callback set(string, SwagFormValue);
+    callback update([SwagFormValue]);
+    callback remove(string);
+    callback clear();
+}
+
+export global FormLogic {
+    callback allocate() -> int;
+    callback collect(int, string, bool) -> SwagFormData;
+    callback capture(SwagFormValue);
+}
+
+export global EventLogic {
+    callback allocate() -> int;
+    callback configure(int, SwagEventOptions);
+    callback refresh(int);
+    callback schedule(int, SwagEventKind, duration);
+    callback cancel(int, SwagEventKind);
+    in-out property <SwagEventKind> kind;
+    in-out property <SwagPointer> pointer;
+    in-out property <SwagSelection> selection;
+    in-out property <KeyEvent> key;
+    in-out property <string> value;
+    in-out property <string> source;
+    in-out property <bool> state;
+}
+
+export global InputLogic {
+    in-out property <bool> ready: false;
+    callback edit-code([string], int, string, int, CodeInputMode) -> CodeEdit;
+    callback edit-mask(string, string, string, int, int) -> MaskEdit;
+    pure callback selection-position([int], int) -> int;
+    pure callback selection-values([string], [int]) -> [string];
+    pure callback selection-indices([string], [string]) -> [int];
+    pure callback toggle-selection([int], int, int) -> [int];
+}
+
+export global CodeLogic {
+    in-out property <bool> ready: false;
+    pure callback highlight(string, string) -> styled-text;
+}
+
+export global FileLogic {
+    in-out property <bool> busy: false;
+    in-out property <int> completed-request: 0;
+    in-out property <[string]> result: [];
+    in-out property <bool> external-drag: false;
+    in-out property <length> drag-x: -1px;
+    in-out property <length> drag-y: -1px;
+    in-out property <length> drop-x: -1px;
+    in-out property <length> drop-y: -1px;
+    in-out property <int> drop-sequence: 0;
+    in-out property <[string]> dropped-files: [];
+    callback pick(bool) -> int;
+    callback attach;
+    pure callback has-files(data-transfer) -> bool;
+    callback paths(data-transfer) -> [string];
+    pure callback label([string]) -> string;
+}
+
+export global WidgetLogic {
+    callback allocate-chart() -> int;
+    pure callback chart-index([SwagChartSample], float) -> int;
+    pure callback chart([SwagChartSeries], [float], [string], SwagChartOptions) -> SwagChartGeometry;
+    in-out property <int> context-target;
+    in-out property <int> context-sequence;
+    in-out property <length> context-x;
+    in-out property <length> context-y;
+    callback allocate-context() -> int;
+    callback attach-context;
+    callback prepare-tooltip;
+    callback prepare-tooltip-anchors;
+    pure callback parse-number(string, float, float, float, float) -> float;
+    pure callback number-label(float, int) -> string;
+    pure callback next-menu([SwagMenuItem], int, int) -> int;
+    pure callback menu-height([SwagMenuItem]) -> float;
+    pure callback next-list([SwagListItem], int, int) -> int;
+    pure callback next-tree([SwagTreeRow], int, int) -> int;
+    pure callback table-order([SwagTableRow], int, bool) -> [int];
+    pure callback tree-rows([SwagTreeNode], [string]) -> [SwagTreeRow];
+    pure callback tree-index([SwagTreeRow], string) -> int;
+    pure callback contains-id([string], string) -> bool;
+    pure callback toggle-id([string], string) -> [string];
+    pure callback today() -> SwagDate;
+    pure callback current-time() -> SwagTime;
+    pure callback calendar(int, int) -> [SwagCalendarDay];
+    pure callback date-label(SwagDate) -> string;
+    pure callback month-label(int, int) -> string;
+    pure callback normalize-date(SwagDate) -> SwagDate;
+    pure callback bound-date(SwagDate, SwagDate, SwagDate) -> SwagDate;
+    pure callback shift-month(int, int, int) -> SwagDate;
+    pure callback shift-day(SwagDate, int) -> SwagDate;
+    pure callback date-allowed(SwagDate, SwagDate, SwagDate) -> bool;
+    pure callback time-label(SwagTime) -> string;
+}
+
+export global SwagApiHelp {
+    in-out property <bool> enabled: false;
+    pure callback describe(string) -> SwagComponentInfo;
+}

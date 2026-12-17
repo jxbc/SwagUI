@@ -1,0 +1,22 @@
+export component SwagRow inherits HorizontalLayout {
+    in property <length> gap: 12px;
+    spacing: root.gap;
+    alignment: start;
+    cross-axis-alignment: center;
+    @children
+}
+
+export component SwagGrid inherits GridLayout {
+    in property <length> gap: 12px;
+    spacing: root.gap;
+    @children
+}
+
+export component SwagCell inherits HorizontalLayout {
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    max-height: 100000px;
+    alignment: center;
+    cross-axis-alignment: center;
+    @children
+}

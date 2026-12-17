@@ -1,0 +1,74 @@
+import { SwagFieldKind, AlertKind } from "../core/types.slint";
+import { FormField } from "../forms/form.slint";
+import { SwagTheme } from "../core/theme.slint";
+import { SwagApiHint } from "tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { MynaIcons } from "../icons.slint";
+
+export component SwagBadge inherits Rectangle {
+    in property <string> api-name: "SwagBadge";
+    in property <bool> api-help: true;
+
+    in property <string> text;
+    in property <AlertKind> kind: neutral;
+    in property <bool> dot: false;
+    private property <color> tint: root.kind == AlertKind.info ? SwagTheme.accent : root.kind == AlertKind.success ? SwagTheme.success-tint : root.kind == AlertKind.warning ? SwagTheme.warning-tint : root.kind == AlertKind.danger ? SwagTheme.danger-tint : SwagTheme.secondary;
+    private property <color> accent: root.kind == AlertKind.info ? (SwagTheme.light ? SwagTheme.accent.darker(0.12) : SwagTheme.accent.mix(SwagTheme.white, 0.42)) : root.kind == AlertKind.success ? (SwagTheme.light ? SwagTheme.success-foreground-light : SwagTheme.success-badge) : root.kind == AlertKind.warning ? (SwagTheme.light ? SwagTheme.warning-badge-light : SwagTheme.warning-badge-dark) : root.kind == AlertKind.danger ? (SwagTheme.light ? SwagTheme.danger : SwagTheme.danger.brighter(0.12)) : SwagTheme.secondary;
+    height: root.dot ? 8px : 24px;
+    width: root.dot ? 8px : label.preferred-width + 18px;
+    horizontal-stretch: 0; vertical-stretch: 0;
+    border-radius: self.height / 2;
+    background: root.dot ? root.tint : root.kind == AlertKind.neutral ? root.accent.with-alpha(0.15) : root.tint.with-alpha(SwagTheme.light ? 0.18 : 0.3);
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    label := Text { visible: !root.dot; text: root.text; color: root.accent; font-family: SwagTheme.font-family; font-size: 12px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}
+
+export component SwagChip inherits Rectangle {
+    in property <string> name;
+    in property <string> state-key;
+    in property <bool> animated: true;
+    in property <string> api-name: "SwagChip";
+    in property <bool> api-help: true;
+
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <bool> selectable: true;
+    in property <bool> dismissible: false;
+    in-out property <bool> selected: false;
+    callback clicked;
+    callback toggled(bool);
+    callback dismissed;
+    height: 32px;
+    width: content.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: SwagTheme.radius;
+    border-width: root.selected ? 0px : 1px;
+    border-color: SwagTheme.border;
+    background: root.selected ? SwagTheme.selection : SwagTheme.surface;
+    opacity: root.enabled ? 1 : 0.45;
+    animate background { duration: root.animated ? SwagTheme.motion : 0ms; }
+    function activate() { if !root.enabled { return; } if root.selectable { root.selected = !root.selected; root.toggled(root.selected); } root.clicked(); }
+    touch := TouchArea { width: root.width - (root.dismissible ? 28px : 0px); enabled: root.enabled; clicked => { keys.focus(); root.activate(); } }
+    Rectangle { border-radius: root.border-radius; background: touch.has-hover ? SwagTheme.hover : transparent; }
+    content := HorizontalLayout {
+        padding-left: 12px; padding-right: root.dismissible ? 4px : 12px; spacing: 6px;
+        if root.icon.width > 0: Rectangle { width: 16px; Image { y: (parent.height - self.height) / 2; source: root.icon; width: 16px; height: 16px; colorize: root.selected ? SwagTheme.selection-foreground : SwagTheme.secondary; } }
+        Text { text: root.text; color: root.selected ? SwagTheme.selection-foreground : SwagTheme.foreground; font-family: SwagTheme.font-family; font-size: 13px; vertical-alignment: center; }
+        if root.dismissible: Rectangle {
+            width: remove.preferred-width;
+            remove := SwagButton { api-help: false; y: (parent.height - self.height) / 2; text: "Remove"; icon: MynaIcons.x; compact: true; kind: ghost; size: small; icon-size: 14px; horizontal-padding: 4px; foreground: root.selected ? SwagTheme.selection-foreground : SwagTheme.foreground; enabled: root.enabled; clicked => { root.dismissed(); } }
+        }
+    }
+    keys := FocusScope { focus-on-click: false; enabled: root.enabled; key-pressed(event) => { if event.text == Key.Space || event.text == Key.Return { root.activate(); return accept; } if root.dismissible && (event.text == Key.Delete || event.text == Key.Backspace) { root.dismissed(); return accept; } return reject; } }
+    forward-focus: keys;
+    accessible-role: button; accessible-label: root.text; accessible-enabled: root.enabled;
+    accessible-action-default => { root.activate(); }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help;
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.toggle; value: root.selected ? "true" : "false"; checked: root.selected; field-enabled: root.enabled; restored(state) => { root.selected = state.checked; } }
+    }
+}

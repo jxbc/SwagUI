@@ -1,0 +1,148 @@
+import { SwagFieldKind, ButtonSize, SwagDate, SwagTime } from "../core/types.slint";
+import { FormField } from "form.slint";
+import { SwagTheme } from "../core/theme.slint";
+import { WidgetLogic } from "../core/logic.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { SwagNumberInput } from "number-input.slint";
+import { MynaIcons } from "../icons.slint";
+
+export component SwagDatePicker inherits Rectangle {
+    in property <string> name;
+    in property <string> state-key;
+    in property <string> api-name: "SwagDatePicker";
+    in property <bool> api-help: true;
+
+    init => { root.value = WidgetLogic.bound-date(root.value, root.effective-minimum, root.maximum); }
+    changed enabled => { if !root.enabled { root.close(); } }
+    in-out property <SwagDate> value: WidgetLogic.today();
+    in property <SwagDate> minimum: { year: 1, month: 1, day: 1 };
+    in property <SwagDate> maximum: { year: 9999, month: 12, day: 31 };
+    in property <bool> highlight-today: false;
+    in property <bool> disable-past: false;
+    in property <bool> enabled: true;
+    in property <ButtonSize> size: regular;
+    out property <bool> open: popup.is-open;
+    private property <SwagDate> today: WidgetLogic.today();
+    private property <SwagDate> effective-minimum: root.disable-past ? WidgetLogic.bound-date(root.today, root.minimum, { year: 9999, month: 12, day: 31 }) : root.minimum;
+    private property <int> view-year: root.value.year;
+    private property <int> view-month: root.value.month;
+    private property <SwagDate> focused: root.value;
+    callback selected(SwagDate);
+    callback opened;
+    callback closed;
+    height: root.size == ButtonSize.small ? 36px : SwagTheme.control-height;
+    min-width: root.size == ButtonSize.small ? 150px : 180px;
+    public function show() { if !root.enabled { return; } root.today = WidgetLogic.today(); root.value = WidgetLogic.bound-date(root.value, root.effective-minimum, root.maximum); root.focused = root.value; root.view-year = root.focused.year; root.view-month = root.focused.month; popup.show(); }
+    public function close() { popup.close(); }
+    public function choose(date: SwagDate) { root.today = WidgetLogic.today(); if !root.enabled || !WidgetLogic.date-allowed(date, root.effective-minimum, root.maximum) { return; } root.value = date; root.close(); root.selected(date); }
+    function move-month(delta: int) { let date = WidgetLogic.shift-month(root.view-year, root.view-month, delta); root.view-year = date.year; root.view-month = date.month; root.focused = WidgetLogic.normalize-date({ year: date.year, month: date.month, day: root.focused.day }); }
+    changed value => { let next = WidgetLogic.bound-date(root.value, root.effective-minimum, root.maximum); if next != root.value { root.value = next; } root.view-year = next.year; root.view-month = next.month; }
+    changed effective-minimum => { root.value = WidgetLogic.bound-date(root.value, root.effective-minimum, root.maximum); }
+    changed maximum => { root.value = WidgetLogic.bound-date(root.value, root.effective-minimum, root.maximum); }
+    changed open => { if root.open { root.opened(); } else { root.closed(); } }
+    SwagButton { api-help: false; width: root.width; height: root.height; text: WidgetLogic.date-label(root.value); icon: MynaIcons.calendar; kind: muted; size: root.size; stretch: true; enabled: root.enabled; clicked => { if root.open { root.close(); } else { root.show(); } } }
+    popup := PopupWindow {
+        y: root.height + 8px; width: 308px; height: 320px; close-policy: close-on-click-outside;
+        Rectangle {
+            background: SwagTheme.surface; border-radius: SwagTheme.radius; border-width: 1px; border-color: SwagTheme.border;
+            FocusScope {
+                init => { self.focus(); }
+                capture-key-pressed(event) => {
+                    if event.text == Key.Escape || event.text == Key.Tab { root.close(); return event.text == Key.Tab ? EventResult.reject : EventResult.accept; }
+                    if event.text == Key.Return || event.text == Key.Space { root.choose(root.focused); return accept; }
+                    if event.text == Key.PageUp || event.text == Key.PageDown { root.move-month(event.text == Key.PageUp ? -1 : 1); return accept; }
+                    if event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == Key.UpArrow || event.text == Key.DownArrow {
+                        let next = WidgetLogic.shift-day(root.focused, event.text == Key.LeftArrow ? -1 : event.text == Key.RightArrow ? 1 : event.text == Key.UpArrow ? -7 : 7);
+                        if WidgetLogic.date-allowed(next, root.effective-minimum, root.maximum) { root.focused = next; root.view-year = next.year; root.view-month = next.month; } return accept;
+                    }
+                    return reject;
+                }
+                HorizontalLayout {
+                    x: 10px; y: 8px; width: parent.width - 20px; height: 36px;
+                    SwagButton { api-help: false; text: "Previous month"; icon: MynaIcons.chevron-left; compact: true; kind: ghost; size: small; clicked => { root.move-month(-1); } }
+                    Text { text: WidgetLogic.month-label(root.view-year, root.view-month); color: SwagTheme.foreground; font-family: SwagTheme.font-family; font-size: 14px; font-weight: 500; horizontal-stretch: 1; horizontal-alignment: center; vertical-alignment: center; }
+                    SwagButton { api-help: false; text: "Next month"; icon: MynaIcons.chevron-right; compact: true; kind: ghost; size: small; clicked => { root.move-month(1); } }
+                }
+                HorizontalLayout { x: 10px; y: 50px; width: parent.width - 20px; height: 20px; for label in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]: Text { text: label; color: SwagTheme.secondary; font-family: SwagTheme.font-family; font-size: 11px; horizontal-alignment: center; } }
+                Rectangle {
+                    x: 10px; y: 76px; width: parent.width - 20px; height: 228px;
+                    for cell[index] in WidgetLogic.calendar(root.view-year, root.view-month): Rectangle {
+                        private property <bool> allowed: WidgetLogic.date-allowed(cell.date, root.effective-minimum, root.maximum);
+                        private property <bool> is-today: root.highlight-today && cell.date == root.today;
+                        x: Math.mod(index, 7) * self.width; y: floor(index / 7) * 38px;
+                        width: parent.width / 7; height: 36px;
+                        border-radius: SwagTheme.radius * 0.625;
+                        background: cell.date == root.value ? SwagTheme.selection : touch.has-hover && self.allowed ? SwagTheme.hover : transparent;
+                        border-width: self.is-today ? 2px : root.focused == cell.date ? 1px : 0px; border-color: self.is-today ? (cell.date == root.value ? SwagTheme.selection-foreground : SwagTheme.accent) : SwagTheme.accent.with-alpha(0.65);
+                        accessible-role: button; accessible-label: WidgetLogic.date-label(cell.date); accessible-enabled: self.allowed;
+                        accessible-action-default => { root.choose(cell.date); }
+                        Text { text: cell.date.day; color: !parent.allowed ? SwagTheme.placeholder.with-alpha(0.4) : cell.date == root.value ? SwagTheme.selection-foreground : cell.in-month ? SwagTheme.foreground : SwagTheme.secondary; font-family: SwagTheme.font-family; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                        touch := TouchArea { enabled: parent.allowed; clicked => { root.choose(cell.date); } }
+                    }
+                }
+            }
+
+        SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help;
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.date; state-values: ["" + root.value.year, "" + root.value.month, "" + root.value.day]; value: root.value.year + "-" + (root.value.month < 10 ? "0" : "") + root.value.month + "-" + (root.value.day < 10 ? "0" : "") + root.value.day; field-enabled: root.enabled; restored(state) => { if state.values.length == 3 { root.value = WidgetLogic.bound-date({ year: round(WidgetLogic.parse-number(state.values[0], root.value.year, 1, 9999, 1)), month: round(WidgetLogic.parse-number(state.values[1], root.value.month, 1, 12, 1)), day: round(WidgetLogic.parse-number(state.values[2], root.value.day, 1, 31, 1)) }, root.effective-minimum, root.maximum); }; } }
+    }
+}
+
+export component SwagTimePicker inherits Rectangle {
+    in property <string> name;
+    in property <string> state-key;
+    in property <string> api-name: "SwagTimePicker";
+    in property <bool> api-help: true;
+
+    init => { root.normalize(); }
+    changed enabled => { if !root.enabled { root.close(); } }
+    in-out property <SwagTime> value: WidgetLogic.current-time();
+    in property <bool> enabled: true;
+    in property <ButtonSize> size: regular;
+    in property <int> minute-step: 1;
+    out property <bool> open: popup.is-open;
+    private property <float> hour;
+    private property <float> minute;
+    callback selected(SwagTime);
+    callback opened;
+    callback closed;
+    height: root.size == ButtonSize.small ? 36px : SwagTheme.control-height;
+    min-width: root.size == ButtonSize.small ? 110px : 150px;
+    function normalize() { let next = { hour: clamp(root.value.hour, 0, 23), minute: clamp(root.value.minute, 0, 59) }; if next != root.value { root.value = next; } }
+    changed value => { root.normalize(); }
+    public function show() { if !root.enabled { return; } root.hour = clamp(root.value.hour, 0, 23); root.minute = clamp(root.value.minute, 0, 59); popup.show(); }
+    public function close() { popup.close(); }
+    public function confirm() { if !root.enabled { return; } root.value = { hour: round(root.hour), minute: round(root.minute) }; root.close(); root.selected(root.value); }
+    changed open => { if root.open { root.opened(); } else { root.closed(); } }
+    SwagButton { api-help: false; width: root.width; height: root.height; text: WidgetLogic.time-label(root.value); icon: MynaIcons.clock-circle; kind: muted; size: root.size; stretch: true; enabled: root.enabled; clicked => { if root.open { root.close(); } else { root.show(); } } }
+    popup := PopupWindow {
+        y: root.height + 8px; width: 330px; height: 174px; close-policy: close-on-click-outside;
+        Rectangle {
+            background: SwagTheme.surface; border-radius: SwagTheme.radius; border-width: 1px; border-color: SwagTheme.border;
+            FocusScope {
+                init => { self.focus(); }
+                capture-key-pressed(event) => { if event.text == Key.Escape { root.close(); return accept; } if event.text == Key.Return { root.confirm(); return accept; } return reject; }
+                VerticalLayout {
+                    padding: 16px; spacing: 16px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        SwagNumberInput { api-help: false; minimum: 0; maximum: 23; value <=> root.hour; }
+                        Text { text: ":"; color: SwagTheme.secondary; vertical-alignment: center; }
+                        SwagNumberInput { api-help: false; minimum: 0; maximum: 59; step: max(1, root.minute-step); value <=> root.minute; }
+                    }
+                    SwagButton { api-help: false; text: "Done"; kind: blue; clicked => { root.confirm(); } }
+                }
+            }
+
+        SwagApiHint { name: root.api-name; api-enabled: root.api-help; }
+}
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help;
+        if root.name != "" || root.state-key != "": FormField { state-key: root.state-key; name: root.name; kind: SwagFieldKind.time; state-number: root.value.hour * 60 + root.value.minute; value: WidgetLogic.time-label(root.value); field-enabled: root.enabled; restored(state) => { root.value = { hour: clamp(floor(state.number / 60), 0, 23), minute: clamp(round(mod(state.number, 60)), 0, 59) }; } }
+    }
+}

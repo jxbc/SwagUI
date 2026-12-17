@@ -1,0 +1,61 @@
+import { SwagFieldKind, SwagFormValue, SwagFormData } from "../core/types.slint";
+import { SwagState, FormLogic } from "../core/logic.slint";
+
+export component FormField inherits TouchArea {
+    in property <string> name;
+    in property <string> state-key;
+    in property <SwagFieldKind> kind: SwagFieldKind.custom;
+    in property <string> value;
+    in property <bool> checked;
+    in property <float> number;
+    in property <[string]> values;
+    in property <float> state-number: root.number;
+    in property <[string]> state-values: root.values;
+    in property <bool> field-enabled: true;
+    private property <bool> ready: false;
+    private property <string> saved-key;
+    private property <SwagFormValue> initial-state;
+    private property <SwagFormValue> current: { name: root.name, kind: root.kind, value: root.value, checked: root.checked, number: root.state-number, values: root.state-values, enabled: root.field-enabled };
+    private property <SwagFormValue> stored: root.saved-key != "" && SwagState.contains(root.saved-key) ? SwagState.get(root.saved-key) : root.current;
+    callback restored(SwagFormValue);
+    function load-state() {
+        root.saved-key = root.state-key;
+        if root.saved-key != "" {
+            root.restored(SwagState.contains(root.saved-key) ? SwagState.get(root.saved-key) : root.initial-state);
+            SwagState.set(root.saved-key, root.current);
+        }
+    }
+    init => {
+        root.initial-state = root.current;
+        root.load-state();
+        root.ready = true;
+    }
+    changed state-key => { if root.ready { root.load-state(); } }
+    changed current => { if root.ready && root.saved-key != "" { SwagState.set(root.saved-key, root.current); } }
+    changed stored => { if root.ready && root.saved-key != "" { root.restored(root.stored); } }
+    enabled: false;
+    width: 0px; height: 0px;
+    horizontal-stretch: 0; vertical-stretch: 0;
+    accessible-role: groupbox;
+    accessible-id: "swag-form-field";
+    clicked => {
+        FormLogic.capture({ name: root.name, kind: root.kind, value: root.value, checked: root.checked, number: root.number, values: root.values, enabled: root.field-enabled });
+    }
+}
+
+export component FormData inherits Rectangle {
+    in property <string> name;
+    in property <bool> include-disabled: true;
+    out property <SwagFormData> data: { name: root.name, fields: [] };
+    private property <int> form-id;
+    callback submitted(SwagFormData);
+    accessible-role: groupbox;
+    accessible-id: "swag-form-root-" + root.form-id;
+    init => { root.form-id = FormLogic.allocate(); }
+    public function collect() -> SwagFormData {
+        root.data = FormLogic.collect(root.form-id, root.name, root.include-disabled);
+        return root.data;
+    }
+    public function submit() { root.submitted(root.collect()); }
+    @children
+}

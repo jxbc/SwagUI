@@ -204,17 +204,7 @@ fn main() -> Result<(), slint::PlatformError> {
 mod tests {
     use super::{MynaIcon, filter_icons, search_suggestions};
 
-    mod widget_probe {
-        include!(concat!(env!("OUT_DIR"), "/widget-probe.rs"));
-    }
-
-    mod event_probe {
-        include!(concat!(env!("OUT_DIR"), "/event-probe.rs"));
-    }
-
-    mod form_probe {
-        include!(concat!(env!("OUT_DIR"), "/form-probe.rs"));
-    }
+    use swag_ui_test_support::{event_probe, form_probe, widget_probe};
 
     #[test]
     fn layouts_align_mixed_controls_and_form_data_collects_named_fields() {

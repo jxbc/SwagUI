@@ -1,0 +1,120 @@
+import { SwagFieldKind, CodeInputMode } from "../core/types.slint";
+import { FormField } from "form.slint";
+import { SwagTheme } from "../core/theme.slint";
+import { InputLogic } from "../core/logic.slint";
+import { SwagInput } from "input.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component SwagKeyCodeInput inherits VerticalLayout {
+    in property <string> state-key;
+    private property <bool> restoring-state: false;
+    if root.state-key != "": FormField { visible: false; state-key: root.state-key; value: root.value; values: root.cells; restored(state) => { root.restoring-state = true; root.cells = state.values; root.update(-1, ""); root.restoring-state = false; } }
+    in property <string> name;
+    in property <string> api-name: "SwagKeyCodeInput";
+    in property <bool> api-help: true;
+
+    init => { root.update(-1, ""); }
+    in property <string> label;
+    in property <int> count: 3;
+    in property <CodeInputMode> mode: number;
+    in property <bool> enabled: true;
+    out property <[string]> cells;
+    out property <string> value;
+    out property <bool> complete: false;
+    private property <int> active-index: -1;
+    private property <bool> logic-ready: InputLogic.ready;
+    callback edited(string);
+    callback completed(string);
+
+    spacing: 8px;
+    alignment: start;
+    min-width: 160px;
+    vertical-stretch: 0;
+
+    function update(index: int, inserted: string) {
+        if !root.logic-ready { return; }
+        let previous-value = root.value;
+        let result = InputLogic.edit-code(root.cells, index, inserted, root.count, root.mode);
+        root.cells = result.cells;
+        root.value = result.value;
+        root.complete = result.complete;
+        if index >= 0 { root.active-index = result.next-index; }
+        else if root.active-index >= root.count { root.active-index = max(-1, root.count - 1); }
+        if root.value != previous-value && !root.restoring-state {
+            root.edited(root.value);
+            if root.complete { root.completed(root.value); }
+        }
+    }
+
+    changed logic-ready => { root.update(-1, ""); }
+    changed count => { root.update(-1, ""); }
+    changed mode => { root.update(-1, ""); }
+    changed active-index => {
+        let cell-left = root.active-index * (SwagTheme.control-height + 10px);
+        if cell-left + code-scroll.content-x < 0px {
+            code-scroll.content-x = -max(0px, cell-left);
+        } else if cell-left + SwagTheme.control-height + code-scroll.content-x > code-scroll.visible-width {
+            code-scroll.content-x = min(0px, code-scroll.visible-width - cell-left - SwagTheme.control-height);
+        }
+    }
+
+    if root.label != "": Text {
+        text: root.label;
+        color: SwagTheme.secondary;
+        font-family: SwagTheme.font-family;
+        font-size: 13px;
+    }
+
+    code-scroll := ScrollView {
+        height: SwagTheme.control-height + 8px;
+        horizontal-scrollbar-policy: as-needed;
+        vertical-scrollbar-policy: always-off;
+        content-width: max(self.visible-width, code-row.min-width);
+        content-height: self.visible-height;
+
+        code-row := HorizontalLayout {
+            height: SwagTheme.control-height;
+            spacing: 10px;
+            alignment: start;
+
+            for cell-index in max(0, root.count): SwagInput { api-name: root.api-name; api-help: root.api-help;
+                name: cell-index == 0 ? root.name : "";
+                form-kind: SwagFieldKind.code;
+                form-value: root.value;
+                private property <string> cell-value: root.cells[cell-index];
+                private property <bool> active: root.active-index == cell-index;
+                min-width: SwagTheme.control-height;
+                preferred-width: SwagTheme.control-height;
+                horizontal-stretch: 0;
+                horizontal-padding: 8px;
+                text-alignment: center;
+                text: self.cell-value;
+                enabled: root.enabled;
+
+                changed cell-value => { self.text = self.cell-value; }
+                changed active => {
+                    if self.active && root.enabled { self.focus(); self.select-all(); }
+                }
+                changed has-focus => {
+                    if self.has-focus { root.active-index = cell-index; self.select-all(); }
+                }
+                edited(inserted) => {
+                    root.update(cell-index, inserted);
+                    self.text = root.cells[cell-index];
+                    if root.active-index == cell-index { self.select-all(); }
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Backspace && self.text == "" && cell-index > 0 {
+                        root.update(cell-index - 1, "");
+                        return accept;
+                    }
+                    if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                        root.active-index = max(0, min(root.count - 1, cell-index + (event.text == Key.RightArrow ? 1 : -1)));
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+        }
+    }
+}

@@ -30,7 +30,25 @@ fn scan_depth(text: &str, depth: &mut i32, quoted: &mut bool, escaped: &mut bool
 fn generate_component_help(output: &std::path::Path) {
     let path = "../../ui/swag.slint";
     println!("cargo:rerun-if-changed={path}");
-    let source = std::fs::read_to_string(path).expect("Failed to read component API");
+    let entry = std::fs::read_to_string(path).expect("Failed to read component exports");
+    let mut source = String::new();
+    let mut public_names = std::collections::BTreeSet::new();
+    for line in entry.lines() {
+        let Some((names, module)) = line
+            .strip_prefix("export { ")
+            .and_then(|line| line.split_once(" } from \""))
+        else {
+            continue;
+        };
+        public_names.extend(names.split(',').map(|name| name.trim().to_string()));
+        let module = std::path::Path::new(path)
+            .parent()
+            .unwrap()
+            .join(module.trim_end_matches("\";"));
+        println!("cargo:rerun-if-changed={}", module.display());
+        source.push_str(&std::fs::read_to_string(module).expect("Failed to read component API"));
+        source.push('\n');
+    }
     let mut components = std::collections::BTreeMap::<String, ComponentApi>::new();
     let mut current: Option<(String, ComponentApi)> = None;
     let (mut depth, mut quoted, mut escaped) = (0, false, false);
@@ -49,11 +67,12 @@ fn generate_component_help(output: &std::path::Path) {
                     .unwrap()
                     .trim_end_matches('{')
                     .to_string();
+                let exported = public_names.contains(&name);
                 current = Some((
                     name,
                     ComponentApi {
                         base,
-                        exported: trimmed.starts_with("export "),
+                        exported,
                         ..Default::default()
                     },
                 ));
@@ -308,12 +327,6 @@ fn main() {
         .with_include_paths(vec![output])
         .with_style("fluent-dark".into())
         .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
-    slint_build::compile_with_config("ui/widget-probe.slint", config.clone())
-        .expect("Failed to compile widget checks");
-    slint_build::compile_with_config("ui/event-probe.slint", config.clone())
-        .expect("Failed to compile event checks");
-    slint_build::compile_with_config("ui/form-probe.slint", config.clone())
-        .expect("Failed to compile form checks");
     slint_build::compile_with_config("ui/app-window.slint", config)
         .expect("Failed to compile component gallery");
 }

@@ -4149,10 +4149,20 @@ dependencies = [
  "slint",
  "slint-build",
  "swag-ui",
+ "swag-ui-test-support",
 ]
 
 [[package]]
 name = "swag-ui-quickstart"
+version = "1.4.5"
+dependencies = [
+ "slint",
+ "slint-build",
+ "swag-ui",
+]
+
+[[package]]
+name = "swag-ui-test-support"
 version = "1.4.5"
 dependencies = [
  "slint",

@@ -1,0 +1,174 @@
+import { SwagFieldKind } from "../core/types.slint";
+import { FormField } from "form.slint";
+import { SwagTheme } from "../core/theme.slint";
+import { FileLogic } from "../core/logic.slint";
+import { SwagApiHint } from "../feedback/tooltips.slint";
+import { SwagButton } from "../buttons/button.slint";
+import { MynaIcons } from "../icons.slint";
+
+export component SwagFileButton inherits SwagButton {
+    form-kind: SwagFieldKind.files;
+    form-value: root.files.length == 1 ? root.files[0] : "";
+    form-values: root.files;
+    api-name: "SwagFileButton";
+
+    in property <bool> multiple: false;
+    in-out property <[string]> files: [];
+    out property <string> selection-label: FileLogic.label(root.files);
+    private property <int> request-id: -1;
+    private property <int> completed-request: FileLogic.completed-request;
+    callback files-selected([string]);
+    text: root.multiple ? "Choose files" : "Choose file";
+    icon: MynaIcons.folder;
+    kind: muted;
+
+    public function browse() {
+        if root.enabled && !FileLogic.busy { root.request-id = FileLogic.pick(root.multiple); }
+    }
+
+    public function clear() { root.files = []; }
+
+    clicked => { root.browse(); }
+    changed completed-request => {
+        if self.completed-request == root.request-id {
+            root.request-id = -1;
+            if FileLogic.result.length > 0 {
+                root.files = FileLogic.result;
+                root.files-selected(root.files);
+            }
+        }
+    }
+}
+
+export component SwagDropZone inherits Rectangle {
+    in property <string> name;
+    in property <bool> animated: true;
+    in property <string> api-name: "SwagDropZone";
+    in property <bool> api-help: true;
+
+    init => { FileLogic.attach(); }
+    in property <bool> enabled: true;
+    in property <bool> multiple: true;
+    in-out property <[string]> files: [];
+    out property <string> selection-label: FileLogic.label(root.files);
+    out property <bool> has-drag: drop.has-drag || (FileLogic.external-drag && root.pointer-inside);
+    private property <bool> interactive: root.enabled && !FileLogic.busy;
+    private property <bool> pointer-inside: root.contains(FileLogic.drag-x, FileLogic.drag-y);
+    private property <int> request-id: -1;
+    private property <int> completed-request: FileLogic.completed-request;
+    private property <int> drop-sequence: FileLogic.drop-sequence;
+    private property <bool> keyboard-focus: false;
+    callback files-selected([string]);
+
+    pure function contains(x: length, y: length) -> bool {
+        return root.visible && root.interactive && x >= root.absolute-position.x && x < root.absolute-position.x + root.width && y >= root.absolute-position.y && y < root.absolute-position.y + root.height;
+    }
+
+    public function receive(paths: [string]) {
+        if !root.interactive || paths.length == 0 { return; }
+        root.files = root.multiple ? paths : [paths[0]];
+        root.files-selected(root.files);
+    }
+
+    public function browse() {
+        if root.interactive { root.request-id = FileLogic.pick(root.multiple); }
+    }
+
+    public function clear() { root.files = []; }
+
+    changed completed-request => {
+        if self.completed-request == root.request-id {
+            root.request-id = -1;
+            root.receive(FileLogic.result);
+        }
+    }
+    changed drop-sequence => {
+        if root.contains(FileLogic.drop-x, FileLogic.drop-y) { root.receive(FileLogic.dropped-files); }
+    }
+
+    height: 164px;
+    min-width: 200px;
+    border-radius: SwagTheme.radius;
+    border-width: 1px;
+    border-color: !root.enabled ? SwagTheme.border : root.has-drag ? SwagTheme.selected-border : focus.has-focus && root.keyboard-focus ? SwagTheme.input-focus-border : touch.has-hover ? SwagTheme.input-hover-border : SwagTheme.border;
+    background: !root.enabled ? SwagTheme.drop-disabled : root.has-drag ? SwagTheme.drop-active : touch.has-hover ? SwagTheme.drop-hover : SwagTheme.surface;
+    animate background, border-color { duration: root.animated ? SwagTheme.motion : 0ms; }
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: "Choose files";
+    accessible-enabled: root.interactive;
+    accessible-action-default => { root.browse(); }
+
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        padding: 24px;
+        spacing: 10px;
+        alignment: center;
+        Rectangle {
+            height: 32px;
+            Image {
+                source: root.files.length > 0 ? MynaIcons.file-check : MynaIcons.cloud-upload;
+                width: 32px;
+                height: 32px;
+                x: (parent.width - self.width) / 2;
+                colorize: !root.enabled ? SwagTheme.disabled-foreground : root.has-drag ? SwagTheme.info-highlight : SwagTheme.secondary;
+                accessible-role: none;
+            }
+        }
+        Text {
+            text: root.has-drag ? "Release to select" : root.files.length > 0 ? root.selection-label : "Drop files here";
+            color: root.enabled ? SwagTheme.foreground : SwagTheme.disabled-foreground;
+            font-family: SwagTheme.font-family;
+            font-size: 15px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: root.files.length > 0 ? "Click to change" : "or click to choose";
+            color: root.enabled ? SwagTheme.secondary : SwagTheme.disabled-foreground;
+            font-family: SwagTheme.font-family;
+            font-size: 13px;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.interactive;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down { root.keyboard-focus = false; }
+        }
+        clicked => { focus.focus(); root.browse(); }
+    }
+    drop := DropArea {
+        enabled: root.interactive;
+        can-drop(event) => { return FileLogic.has-files(event.data) ? DragAction.copy : DragAction.none; }
+        dropped(event) => {
+            let paths = FileLogic.paths(event.data);
+            if paths.length == 0 { return DragAction.none; }
+            root.receive(paths);
+            return DragAction.copy;
+        }
+    }
+    focus := FocusScope {
+        enabled: root.interactive;
+        focus-on-click: false;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        focus-lost => { root.keyboard-focus = false; }
+        key-pressed(event) => {
+            if !event.repeat && (event.text == Key.Space || event.text == Key.Return) {
+                root.keyboard-focus = true;
+                root.browse();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    SwagApiHint { name: root.api-name; api-enabled: root.api-help;
+        if root.name != "": FormField { name: root.name; kind: SwagFieldKind.files; value: root.files.length == 1 ? root.files[0] : ""; values: root.files; field-enabled: root.enabled; }
+    }
+}
